@@ -20,3 +20,14 @@ ignore-dev-dependencies = true
 
 # veil itself (`publish = false`) is not a third party.
 private = { ignore = true }
+
+# miniz_oxide ships its MIT licence twice, in LICENSE and LICENSE-MIT.md,
+# which differ by one blank line; cargo-about took whichever the file
+# system listed first, so the notices differed between machines.
+[miniz_oxide.clarify]
+license = "MIT OR Zlib OR Apache-2.0"
+
+[[miniz_oxide.clarify.files]]
+path = "LICENSE-MIT.md"
+license = "MIT"
+checksum = "799e9ca9d179295ef372f25d3769cdda7d25bb2668add6a6a1e22d1e4c678b8d"
