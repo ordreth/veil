@@ -441,3 +441,35 @@ Taking an unknown range of a YCbCr stream for the limited one before the convert
 
 Before the converter is made, what the stream's colorimetry leaves open is filled in as the dmabuf path does: the limited range, and the matrix GStreamer assumes for the frame's height (`with_known_coding` in `sink.rs`). A range or matrix the stream does say is kept. On the same clips of colour bars, converted on the CPU, the colours are now ffmpeg's within 3 (red (251, 0, 0) for BT.709, (253, 0, 0) for BT.601), as in dmabufs. The cost of a video is the same: H.264 1080p30 with `vah264dec`, 40.9 to 41.2 % of a core against 40.7 to 41.0 % before, every frame shown (four alternating 30 s runs each; the first run of the old build, 35.2 %, was off from all the others). Whether NVIDIA's decoders say the range is still not checked; they get the same treatment if they do not.
 
+
+---
+
+## 10. The CI's loop soak gains a thread on GitHub's runners
+
+**Status:** open, not blocking (2026-11-30). Seen in the CI only, not on a desktop. **Affects:** the job `soak tests (short)`: its loop soak no longer fails the job (`continue-on-error`); its report and graph are still kept in the artifact `soak`. The switching soak still fails it.
+**Last checked:** 2026-11-30, the runs of 0883eb6 (passed) and fe22837 (failed) on GitHub's `ubuntu-latest` (4 CPU threads), software decoding.
+
+### Symptom
+
+With the same settings (`loop --duration 600 --settle 300 --max-rise 64`) the soak passed on 0883eb6 and failed on fe22837, which changes no code of the daemon: by the test's bounds the heap rose by 112.6 KiB per minute (least squares: +13.8), between 60.6 and 73.4 MiB, and the daemon went from 13 threads to 14 inside the window (0.258 per minute). The failure of bb72a11, with a window of 180 s, also went from 13 threads to 14.
+
+### What is known
+
+Ten-minute runs on a desktop with 12 CPU threads ([`measurements.md`](measurements.md), "With 1 arena (2026-11-30)") never gained a thread or a descriptor, with software or hardware decoding, and the heap of the hardware-decoded loop did not move by a KiB after its first 211 s. The runner has 4 CPU threads: the software decoder sizes its threads by the CPUs, and fewer CPUs change the scheduling. A new thread's stack and what the allocator keeps for it raise the heap by one level, which the test's bounds read as a rise while the least-squares line hardly moves, as here. Which thread appears, and whether it stays, was not established.
+
+### Decision (2026-11-30, the maintainer)
+
+The loop soak runs in the CI and keeps its report, but does not fail the job. A leak in the loop is left to the local runs and to the 24-hour soak of the release checklist ([`roadmap.md`](roadmap.md)).
+
+### How to look
+
+The artifact `soak` of a failed run: `samples.csv` says when the thread came and what the heap did then. To reproduce on 4 CPUs, with the names of the daemon's threads (`/proc/PID/task/*/comm`) logged as they change:
+
+```bash
+GST_PLUGIN_FEATURE_RANK=nvh264dec:0 taskset -c 0-3 \
+    scripts/bench/soak.sh loop --duration 900 --settle 300 --max-rise 64
+```
+
+### When to revisit
+
+Before the loop soak fails the CI again, or when a 24-hour soak shows a rise.

@@ -446,3 +446,35 @@ Tomar a faixa desconhecida de um stream YCbCr pela limitada antes de o conversor
 ### Corrigido (2026-11-20)
 
 Antes de o conversor ser criado, o que a colorimetria do stream deixa em aberto é preenchido como o caminho dmabuf faz: a faixa limitada, e a matriz que o GStreamer supõe para a altura do quadro (`with_known_coding` em `sink.rs`). Uma faixa ou uma matriz que o stream informa é mantida. Nos mesmos clipes de barras de cores, convertidos na CPU, as cores agora são as do ffmpeg dentro de 3 (vermelho (251, 0, 0) para BT.709, (253, 0, 0) para BT.601), como em dmabufs. O custo de um vídeo é o mesmo: H.264 1080p30 com `vah264dec`, de 40.9 a 41.2 % de um núcleo contra 40.7 a 41.0 % antes, todos os quadros exibidos (quatro execuções alternadas de 30 s cada; a primeira execução da compilação antiga, 35.2 %, ficou fora de todas as outras). Se os decodificadores da NVIDIA informam a faixa continua não verificado; eles recebem o mesmo tratamento se não informarem.
+
+---
+
+## 10. O soak de repetição do CI ganha uma thread nos runners do GitHub
+
+**Status:** aberto, não bloqueia (2026-11-30). Visto só no CI, não num desktop. **Afeta:** o job `soak tests (short)`: seu soak de repetição não faz mais o job falhar (`continue-on-error`); seu relatório e gráfico continuam guardados no artefato `soak`. O soak de trocas continua fazendo o job falhar.
+**Última verificação:** 2026-11-30, as execuções de 0883eb6 (passou) e fe22837 (falhou) no `ubuntu-latest` do GitHub (4 threads de CPU), decodificação por software.
+
+### Sintoma
+
+Com as mesmas configurações (`loop --duration 600 --settle 300 --max-rise 64`) o soak passou em 0883eb6 e falhou em fe22837, que não muda nenhum código do daemon: pelos limites do teste o heap subiu 112.6 KiB por minuto (mínimos quadrados: +13.8), entre 60.6 e 73.4 MiB, e o daemon foi de 13 threads para 14 dentro da janela (0.258 por minuto). A falha de bb72a11, com uma janela de 180 s, também foi de 13 threads para 14.
+
+### O que se sabe
+
+Execuções de dez minutos num desktop com 12 threads de CPU ([`measurements.md`](/apps/veil/docs/measurements), "Com 1 arena (2026-11-30)") nunca ganharam uma thread ou um descritor, com decodificação por software ou por hardware, e o heap da repetição decodificada por hardware não se moveu um KiB depois dos seus primeiros 211 s. O runner tem 4 threads de CPU: o decodificador por software dimensiona suas threads pelas CPUs, e menos CPUs mudam o escalonamento. A pilha de uma thread nova e o que o alocador guarda para ela sobem o heap em um nível, que os limites do teste leem como subida enquanto a reta de mínimos quadrados quase não se move, como aqui. Qual thread aparece, e se ela fica, não foi estabelecido.
+
+### Decisão (2026-11-30, o mantenedor)
+
+O soak de repetição roda no CI e guarda seu relatório, mas não faz o job falhar. Um vazamento na repetição fica a cargo das execuções locais e do teste de longa duração de 24 horas do checklist de lançamento ([`roadmap.md`](/apps/veil/docs/roadmap)).
+
+### Como investigar
+
+O artefato `soak` de uma execução que falhou: `samples.csv` diz quando a thread veio e o que o heap fez nesse momento. Para reproduzir com 4 CPUs, registrando os nomes das threads do daemon (`/proc/PID/task/*/comm`) conforme mudam:
+
+```bash
+GST_PLUGIN_FEATURE_RANK=nvh264dec:0 taskset -c 0-3 \
+    scripts/bench/soak.sh loop --duration 900 --settle 300 --max-rise 64
+```
+
+### Quando revisitar
+
+Antes de o soak de repetição voltar a fazer o CI falhar, ou quando um teste de 24 horas mostrar uma subida.

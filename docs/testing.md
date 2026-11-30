@@ -9,7 +9,7 @@ veil is checked by automated tests only. A behaviour or a number counts as check
 | Unit and integration tests | `cargo test` (inside `nix develop`) | CI, job `fmt / clippy / test / build` |
 | The real daemon in a headless sway | `nix develop .#headless -c cargo test --test headless -- --ignored` | CI, job `headless compositor tests` |
 | Video frames in dmabufs on an Intel or AMD GPU | `nix develop .#headless -c cargo test --test gpu -- --ignored` | Not in CI, which has no such GPU: on a machine that has one |
-| Short soaks: memory, threads and descriptors stay flat | `scripts/bench/soak.sh loop --duration 600 --settle 300 --max-rise 64` and `scripts/bench/soak.sh switch --switches 200` (inside `nix develop .#headless`, after `cargo build --release`) | CI, job `soak tests (short)`; fails on growth, a failed `veil set` or missing frames |
+| Short soaks: memory, threads and descriptors stay flat | `scripts/bench/soak.sh loop --duration 600 --settle 300 --max-rise 64` and `scripts/bench/soak.sh switch --switches 200` (inside `nix develop .#headless`, after `cargo build --release`) | CI, job `soak tests (short)`; fails on growth, a failed `veil set` or missing frames, except that the loop soak only reports ([`known-issues.md`](known-issues.md), entry 10) |
 | The package, its plugins, completions and man pages | `nix flake check` | CI, job `nix flake check` |
 | The oldest supported Rust | `nix develop .#msrv -c cargo check --locked --all-targets` | CI, job `build with the oldest supported Rust` |
 | The release build against Debian 12's GStreamer | `scripts/release/build.sh --out dist` (Docker) | CI, job `release build (Debian 12 container)` |
