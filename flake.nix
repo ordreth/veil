@@ -97,9 +97,11 @@
           # (nix/checks/video.sh): a headless sway that renders on the CPU,
           # and the daemon and its client given only HOME, XDG_RUNTIME_DIR
           # and WAYLAND_DISPLAY, so everything else comes from the wrapper.
+          # sway without its wrapper: with no session bus, the wrapper starts
+          # sway under dbus-run-session, and the build has no dbus-daemon.
           video = pkgs.runCommand "veil-video"
             {
-              nativeBuildInputs = [ pkgs.sway pkgs.jq pkgs.gst_all_1.gstreamer ];
+              nativeBuildInputs = [ pkgs.sway-unwrapped pkgs.jq pkgs.gst_all_1.gstreamer ];
             } ''
             bash ${./nix/checks/video.sh} ${veil}/bin/veil
             touch $out
