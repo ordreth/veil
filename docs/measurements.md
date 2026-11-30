@@ -115,7 +115,7 @@ The media are made once, in `target/bench/soak-media` (`--clip FILE` for another
 
 **What is tested.** The heap (`RssAnon`: what the allocator holds, without the libraries and without the `wl_shm` buffers of the surface) over the stable window, which leaves out the first fifth of the run (`--settle`). In `switch` only the samples with an image on screen count: no pipeline exists then, so what is left is what the allocator kept. The test is the rise of the window's bounds (`scripts/bench/trend.sh`): the lowest sample of the window's last quarter against the lowest of its first quarter, the same for the highest, and of the two the one nearer to zero. A least-squares line does not work here: the heap jumps between levels some MiB apart (after a switch by what the allocator happened to keep, 9 MiB more after image B than after image A with one arena; while a software decoder plays by whether its buffers are taken at the moment of the sample, about 20 MiB), which tilts the line by ±20 KiB per switch over a window of 100 switches. Memory that is kept for good raises both bounds; that noise moves one. Limits: 8 KiB per minute for `loop` (11 MiB a day), 2 KiB per switch for `switch` (1 MiB over 500 switches; `--max-rise`). Threads and descriptors may rise by 0.05 per minute and 0.01 per switch (least squares; a leak was one of each per switch before the bus-thread leak was fixed). `loop` also fails when the video shows less than 90 % of its frame rate or does not loop, and `switch` when a `veil set` fails. Loops and frames come from the bus thread's `debug` line at every loop: the sink's own counters start again at every loop, so a 1 s clip cannot be counted by sampling them once a second.
 
-CI runs a short version of both (`soak` job: `loop --duration 180`, `switch --switches 200`, software decoding on GitHub's runners) and keeps the reports and graphs as an artifact. Rehearsed here with software decoding: both pass (the heap's bounds did not rise in the loop, +0.23 KiB per switch).
+CI runs a short version of both (`soak` job, software decoding on GitHub's runners: `loop --duration 600 --settle 300 --max-rise 64`, `switch --switches 200`) and keeps the reports and graphs as an artifact. The loop's limit there is 64 KiB per minute, not 8. While the software decoder warms up, its heap rises by some MiB, and after that the floor of its levels still moves by some hundred KiB, which over a window of five minutes reads as 14 to 57 KiB per minute (the runs of 2026-11-30 below). 64 still catches a leak of 1 KiB per loop (60 KiB per minute); the 8 KiB per minute hold for the local runs with the hardware decoder and for the 24-hour soak. Until 2026-11-30 the job ran `loop --duration 180` with the default settle of 36 s, a window inside the warm-up: it failed on bb72a11 (+541 KiB per minute, heap 65.4 to 74.3 MiB, and one thread more), and the same cut of the local runs below fails both for 1.0.0-beta.1 (+1310 KiB per minute) and for 1.0.0-beta.3-dev (+230). The switching soak passed when rehearsed here with software decoding (+0.23 KiB per switch).
 
 ### A looping video
 
@@ -126,6 +126,17 @@ CI runs a short version of both (`soak` job: `loop --duration 180`, `switch --sw
 | 1 s 1080p30 H.264, `avdec_h264` | 2 | heap 102 or 122 MiB; the top crept from 122,380 to 122,876 KiB over the first 8 minutes | +32 KiB/min from 120 s (fails), 0 from 300 s | 22, 26 to 27 | 29.6, 25.4 % |
 
 608 loops of the hardware-decoded clip changed nothing at all, so the loop itself (a flushing seek on the same pipeline) keeps nothing. The software decoder's 1 s clip kept about 500 KiB more over its first 500 loops and then nothing more for the last five minutes, which looks like the allocator settling and not a leak; whether it stays flat for hours is left to the 24-hour soak of the release checklist ([`roadmap.md`](roadmap.md)). Every row ran with 2 arenas, before the shipped number became 1; the CI rehearsal with 1 and software decoding passed.
+
+**With 1 arena (2026-11-30).** The same 1 s clip, 10 minutes per run, the release build of 1.0.0-beta.3-dev (veil's own video sink) against 1.0.0-beta.1 (before it). Heap rise from 120 s, as the test measures it:
+
+| Build, decoder | Over 10 minutes | Heap rise | Threads, descriptors | Frames per s, CPU |
+|---|---|---|---|---|
+| beta.3-dev, `nvh264dec` | heap 51.5 to 51.6 MiB: 116 KiB more over the first 211 s, then the same to the KiB to the end | 0.0 KiB/min | 14, 59 | 29.7, 20.6 % |
+| beta.1, `nvh264dec` | heap 48.9 to 49.0 MiB | +6.5 KiB/min | 16, 64 | 29.7, 19.8 % |
+| beta.3-dev, `avdec_h264` | heap 122.5 MiB with its top up to 2.3 MiB higher until about 390 s, then 108.0 MiB to the end: glibc gave 15 MiB back | −166 KiB/min | 21, 21 | 29.6, 27.1 % |
+| beta.1, `avdec_h264` | heap 116.2 MiB at 120 s, 119.5 MiB at 240 s; its floor then moved from 122,368 to 122,492 KiB over six minutes | +62.8 KiB/min (fails), +13.9 from 300 s | 23, 26 | 29.6, 28.3 % |
+
+The sink keeps nothing per loop: the heap of the hardware-decoded loop of beta.3-dev did not move by a KiB over its last 390 loops. With the software decoder both builds warm up for some minutes and then do not rise beyond the noise of the decoder's levels, and beta.3-dev less than beta.1. No run gained a thread or a descriptor.
 
 ### Wallpaper switches
 
