@@ -382,18 +382,20 @@ fn windows_that_cover_the_output_pause_its_video() {
 
     // Two tiled windows, then one of them small and floating: the other one
     // fills the workspace alone. Never played in between.
+    //
+    // Each window is made floating, resized and moved by one `swaymsg`: sway
+    // sends an event for `floating` but none for the resize or the move, so
+    // with three the daemon could read the tree between them (it does 30 ms
+    // after an event) and see the floating window at its first size, as a
+    // slow CI runner did. One message runs whole before sway answers anyone.
     let _right = sway.window("right");
     let plays = daemon.logged("playing it");
-    sway.msg(&["[app_id=left]", "floating", "enable"]);
-    sway.msg(&["[app_id=left]", "resize", "set", "200", "100"]);
-    sway.msg(&["[app_id=left]", "move", "position", "0", "0"]);
+    sway.msg(&["[app_id=left] floating enable, resize set 200 100, move position 0 0"]);
     stays(&sway, "HEADLESS-1", State::Paused);
     assert_eq!(daemon.logged("playing it"), plays, "{}", daemon.log());
 
     // Both floating and small: most of the output is seen.
-    sway.msg(&["[app_id=right]", "floating", "enable"]);
-    sway.msg(&["[app_id=right]", "resize", "set", "200", "100"]);
-    sway.msg(&["[app_id=right]", "move", "position", "400", "250"]);
+    sway.msg(&["[app_id=right] floating enable, resize set 200 100, move position 400 250"]);
     sway.wait_for_state("HEADLESS-1", State::Playing);
     assert!(sway.moves("HEADLESS-1"));
 
