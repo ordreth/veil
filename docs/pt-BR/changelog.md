@@ -4,7 +4,7 @@ description: "O que muda para os usuários, lançamento a lançamento."
 group: "Project"
 order: 11
 source: "CHANGELOG.md"
-source_hash: "a551d3e473e034f47070bda95725ad64c212233c1bb858d9ebef3b396b996162"
+source_hash: "cd21c38550253f14ad33fda2741731ac38e10264f12de3b086520e00d49ad570"
 ---
 
 Toda mudança que um usuário do veil pode perceber é registrada aqui. O formato segue o [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), e o veil usa o [versionamento semântico](https://semver.org/spec/v2.0.0.html) a partir da 1.0. O que conta como interface do veil para o número da versão: a linha de comando (comandos, flags, valores, o que o `--json` imprime), os códigos de saída, o protocolo do socket de controle ([`docs/ipc.md`](/apps/veil/docs/ipc)), as chaves do arquivo de configuração ([`docs/configuration.md`](/apps/veil/docs/configuration)) e o arquivo de estado.
@@ -12,6 +12,14 @@ Toda mudança que um usuário do veil pode perceber é registrada aqui. O format
 O veil 1.0.0-beta.1 foi o primeiro lançamento, um beta, e o 1.0.0-beta.2 o segundo. As limitações conhecidas e deixadas em aberto de propósito estão em [`docs/known-issues.md`](/apps/veil/docs/known-issues); as do primeiro lançamento são listadas ao fim da seção dele.
 
 ## [Não lançado]
+
+### Corrigido
+
+- O fish completa os shells de `veil completions` (`bash`, `zsh`, `fish`, `nushell`) em vez de sugerir arquivos. O gerador de fish do `clap_complete` completa só opções, não argumentos posicionais; o veil acrescenta ao script a linha que falta.
+
+### Segurança
+
+- `serde_json` 1.0.157, por causa de RUSTSEC-2026-0649, -0650 e -0659, e `serde` e `pin-project-lite` mais novos no lugar de versões retiradas pelos autores.
 
 ## [1.0.0-beta.2] - 2026-11-27
 

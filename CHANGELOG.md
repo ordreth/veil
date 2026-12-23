@@ -10,6 +10,10 @@ veil 1.0.0-beta.1 was the first release, a beta, and 1.0.0-beta.2 the second. Th
 
 - fish completes the shells of `veil completions` (`bash`, `zsh`, `fish`, `nushell`) instead of offering files. The fish generator of `clap_complete` completes options only, not positional arguments; veil adds the missing line to the script.
 
+### Security
+
+- `serde_json` 1.0.157, for RUSTSEC-2026-0649, -0650 and -0659, and newer `serde` and `pin-project-lite` in place of versions withdrawn by their authors.
+
 ## [1.0.0-beta.2] - 2026-11-27
 
 ### Added
