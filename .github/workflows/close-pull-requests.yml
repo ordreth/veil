@@ -1,8 +1,8 @@
 name: Close pull requests
 
 # veil takes no pull requests (CONTRIBUTING.md). GitHub cannot turn them off for a repository,
-# so this closes each one that does not come from the project's own people, with a note that
-# says why. It runs on `pull_request_target`, which has the token of the base repository, and
+# so this closes each one that does not come from the project's own people or from Dependabot
+# (.github/dependabot.yml), with a note that says why. It runs on `pull_request_target`, which has the token of the base repository, and
 # for that reason it checks out nothing and runs no code from the pull request: it only calls
 # the GitHub API with the number of the pull request.
 
@@ -17,9 +17,9 @@ jobs:
   close:
     name: close the pull request
     runs-on: ubuntu-24.04
-    if: ${{ !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association) }}
+    if: ${{ github.event.pull_request.user.login != 'dependabot[bot]' && !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association) }}
     steps:
-      - uses: actions/github-script@v9
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const { owner, repo } = context.repo;

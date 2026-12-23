@@ -3,7 +3,7 @@
 These are the Brazilian Portuguese pages of veil's documentation on
 [ordreth.com/apps/veil/docs](https://ordreth.com/apps/veil/docs), one file per page, named by the page's slug. They
 are written here: this repository is the only source of everything about veil, in every language. The website
-copies them as they are with `pnpm sync:veil` and never edits them; ordreth-ops holds no copy.
+copies them as they are with `pnpm sync:veil` and never edits them.
 
 - Each file translates the English page the website builds from the file named in `source` (a section of the
   README becomes a page of its own, so a page and a file do not always match one to one).

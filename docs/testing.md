@@ -4,6 +4,8 @@ veil is checked by automated tests only. A behaviour or a number counts as check
 
 ## Running the tests
 
+`scripts/check.sh --fast` runs format, clippy and the unit and integration tests, and looks for home directories in the files; it is what to run before a commit, and CI runs it. Without `--fast` it adds cargo deny, the headless tests and the third-party notices.
+
 | What | Command | Where it runs |
 |---|---|---|
 | Unit and integration tests | `cargo test` (inside `nix develop`) | CI, job `fmt / clippy / test / build` |
