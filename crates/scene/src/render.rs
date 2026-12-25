@@ -2,12 +2,14 @@
 //! on a hostile texture, so this belongs in a process of its own.
 #![allow(unsafe_code)] // EGL and OpenGL are C interfaces.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use glow::HasContext;
 use khronos_egl as egl;
 
 use crate::effect::{Effect, Pass, Slot};
+use crate::particle::{Cloud, Sprite, System};
 use crate::pkg::Package;
 use crate::scene::{Affine, Blend, Layer, Mesh, Scene};
 use crate::tex::{self, Format, Texture};
@@ -28,6 +30,27 @@ precision mediump float;
 uniform sampler2D image;
 uniform vec4 color;
 in vec2 uv;
+out vec4 pixel;
+void main() { pixel = texture(image, uv) * color; }";
+
+const PARTICLE_VERTEX: &str = "#version 300 es
+uniform mat3 place;
+in vec2 position;
+in vec2 at;
+in vec4 tint;
+out vec2 uv;
+out vec4 color;
+void main() {
+    uv = at;
+    color = tint;
+    gl_Position = vec4((place * vec3(position, 1.0)).xy, 0.0, 1.0);
+}";
+
+const PARTICLE_FRAGMENT: &str = "#version 300 es
+precision mediump float;
+uniform sampler2D image;
+in vec2 uv;
+in vec4 color;
 out vec4 pixel;
 void main() { pixel = texture(image, uv) * color; }";
 
@@ -93,6 +116,17 @@ struct Ready {
     chain: Option<Chain>,
 }
 
+/// The particle systems' program, buffer and textures.
+struct Particles {
+    program: glow::Program,
+    place: Option<glow::UniformLocation>,
+    array: glow::VertexArray,
+    points: glow::Buffer,
+    textures: HashMap<String, Uploaded>,
+    /// Those of the scene that are drawn, by their index, in motion.
+    clouds: Vec<(usize, RefCell<Cloud>)>,
+}
+
 pub struct Renderer {
     pub(crate) gl: glow::Context,
     // Only `link` reads these two.
@@ -118,6 +152,7 @@ pub struct Stage<'a> {
     white: glow::Texture,
     textures: HashMap<&'a str, Uploaded>,
     layers: Vec<Ready>,
+    particles: Particles,
     buffers: Buffers,
     /// The picture, which is copied to where it is wanted.
     canvas: Target,
@@ -287,6 +322,16 @@ impl Renderer {
         );
 
         let canvas = self.target((scene.width as i32, scene.height as i32))?;
+        let mut particles = self.particles()?;
+        for (index, (_, system)) in scene.particles.iter().enumerate() {
+            match self.particle_textures(package, system, limit, &mut particles.textures) {
+                Ok(()) => {
+                    let cloud = RefCell::new(Cloud::new(system));
+                    particles.clouds.push((index, cloud));
+                }
+                Err(why) => skipped.push(format!("{}: {why}", system.texture)),
+            }
+        }
         let mut stage = Stage {
             gl,
             scene,
@@ -300,6 +345,7 @@ impl Renderer {
             white,
             textures: HashMap::new(),
             layers: Vec::new(),
+            particles,
             buffers: HashMap::new(),
             canvas,
         };
@@ -339,6 +385,67 @@ impl Renderer {
             }
         }
         Ok(stage)
+    }
+
+    unsafe fn particles(&self) -> Result<Particles, Error> {
+        let gl = &self.gl;
+        let attributes = ["position", "at", "tint"];
+        let program = self.program(PARTICLE_VERTEX, PARTICLE_FRAGMENT, &attributes)?;
+        let array = gl.create_vertex_array().map_err(graphics)?;
+        gl.bind_vertex_array(Some(array));
+        let points = gl.create_buffer().map_err(graphics)?;
+        gl.bind_buffer(glow::ARRAY_BUFFER, Some(points));
+        for (location, size, offset) in [(0, 2, 0), (1, 2, 8), (2, 4, 16)] {
+            gl.enable_vertex_attrib_array(location);
+            gl.vertex_attrib_pointer_f32(location, size, glow::FLOAT, false, 32, offset);
+        }
+        Ok(Particles {
+            program,
+            place: gl.get_uniform_location(program, "place"),
+            array,
+            points,
+            textures: HashMap::new(),
+            clouds: Vec::new(),
+        })
+    }
+
+    /// Uploads the textures of `system` and of those under it.
+    unsafe fn particle_textures(
+        &self,
+        package: &Package,
+        system: &System,
+        limit: i32,
+        textures: &mut HashMap<String, Uploaded>,
+    ) -> Result<(), Error> {
+        if !textures.contains_key(&system.texture) {
+            let uploaded = self.upload(package, &system.texture, limit, true)?;
+            let gl = &self.gl;
+            // One and two channels are white with that opacity, and gray with
+            // its own.
+            let channels = match uploaded.texture.format {
+                Format::R8 => Some([glow::ONE, glow::ONE, glow::ONE, glow::RED]),
+                Format::Rg8 => Some([glow::RED, glow::RED, glow::RED, glow::GREEN]),
+                _ => None,
+            };
+            for &name in &uploaded.names {
+                gl.bind_texture(glow::TEXTURE_2D, Some(name));
+                sampling(gl, glow::LINEAR, glow::CLAMP_TO_EDGE);
+                let keys = [
+                    glow::TEXTURE_SWIZZLE_R,
+                    glow::TEXTURE_SWIZZLE_G,
+                    glow::TEXTURE_SWIZZLE_B,
+                    glow::TEXTURE_SWIZZLE_A,
+                ];
+                for (key, channel) in keys.into_iter().zip(channels.into_iter().flatten()) {
+                    gl.tex_parameter_i32(glow::TEXTURE_2D, key, channel as i32);
+                }
+            }
+            textures.insert(system.texture.clone(), uploaded);
+        }
+        for child in &system.children {
+            self.particle_textures(package, child, limit, textures)?;
+        }
+        Ok(())
     }
 
     unsafe fn target(&self, (width, height): Size) -> Result<Target, Error> {
@@ -773,13 +880,14 @@ impl Stage<'_> {
     /// Whether the picture changes with time.
     pub fn animated(&self) -> bool {
         let mut chains = self.layers.iter().filter_map(|l| l.chain.as_ref());
-        self.textures.values().any(|t| t.texture.frames.len() > 1)
+        !self.particles.clouds.is_empty()
+            || self.textures.values().any(|t| t.texture.frames.len() > 1)
             || chains.any(|c| c.effects.iter().flatten().any(|p| p.time.is_some()))
     }
 
     /// Whether any layer of the scene can be drawn.
     pub fn draws_something(&self) -> bool {
-        !self.layers.is_empty()
+        !self.layers.is_empty() || !self.particles.clouds.is_empty()
     }
 
     /// Draws into `target`, which has the canvas's size. With `flip` the top
@@ -832,7 +940,12 @@ impl Stage<'_> {
         gl.clear_color(r, g, b, 1.0);
         gl.clear(glow::COLOR_BUFFER_BIT);
 
+        let mut clouds = self.particles.clouds.iter().peekable();
         for ready in &self.layers {
+            let under = |(index, _): &&(usize, _)| scene.particles[*index].0 <= ready.layer;
+            while let Some((index, cloud)) = clouds.next_if(under) {
+                self.cloud(*index, cloud, seconds);
+            }
             let Some(layer) = scene.layers.get(ready.layer) else {
                 continue;
             };
@@ -862,20 +975,48 @@ impl Stage<'_> {
                 self.into(self.canvas, canvas_size);
             }
 
-            match layer.blend {
-                Blend::Normal => gl.disable(glow::BLEND),
-                Blend::Translucent | Blend::Additive => {
-                    gl.enable(glow::BLEND);
-                    let under = if layer.blend == Blend::Additive {
-                        glow::ONE
-                    } else {
-                        glow::ONE_MINUS_SRC_ALPHA
-                    };
-                    gl.blend_func_separate(glow::SRC_ALPHA, under, glow::ONE, under);
-                }
-            }
+            blend(gl, layer.blend);
             self.draw_mesh(&layer.mesh, name, &place, region, color);
         }
+        for (index, cloud) in clouds {
+            self.cloud(*index, cloud, seconds);
+        }
+    }
+
+    /// Moves the scene's particle system `index` to `seconds` and draws it on
+    /// the canvas, which is bound.
+    unsafe fn cloud(&self, index: usize, cloud: &RefCell<Cloud>, seconds: f32) {
+        let (gl, scene, particles) = (self.gl, self.scene, &self.particles);
+        let Some((_, system)) = scene.particles.get(index) else {
+            return;
+        };
+        let mut cloud = cloud.borrow_mut();
+        cloud.advance(system, seconds);
+
+        let (sx, sy) = (2.0 / scene.width as f32, 2.0 / scene.height as f32);
+        gl.use_program(Some(particles.program));
+        #[rustfmt::skip]
+        let place = [sx, 0.0, 0.0, 0.0, sy, 0.0, -1.0, -1.0, 1.0];
+        gl.uniform_matrix_3_f32_slice(particles.place.as_ref(), false, &place);
+        gl.bind_vertex_array(Some(particles.array));
+        gl.bind_buffer(glow::ARRAY_BUFFER, Some(particles.points));
+        gl.active_texture(glow::TEXTURE0);
+        let sheet = |system: &System| {
+            let uploaded = particles.textures.get(&system.texture);
+            uploaded.map_or_else(Vec::new, |u| sprites(&u.texture))
+        };
+        cloud.triangles(system, &sheet, &mut |system, image, vertices| {
+            let uploaded = particles.textures.get(&system.texture);
+            let Some(&name) = uploaded.and_then(|u| u.names.get(image)) else {
+                return;
+            };
+            gl.bind_texture(glow::TEXTURE_2D, Some(name));
+            blend(gl, system.blend);
+            let points = vertices.as_flattened();
+            let points: Vec<u8> = points.iter().flat_map(|n| n.to_ne_bytes()).collect();
+            gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &points, glow::STREAM_DRAW);
+            gl.draw_arrays(glow::TRIANGLES, 0, vertices.len() as i32);
+        });
     }
 
     unsafe fn into(&self, target: Target, (width, height): Size) {
@@ -991,6 +1132,38 @@ impl Stage<'_> {
         }
         (target(size, current).texture, after)
     }
+}
+
+/// Sets how what is drawn next lands on what is there.
+unsafe fn blend(gl: &glow::Context, how: Blend) {
+    let under = match how {
+        Blend::Normal => return gl.disable(glow::BLEND),
+        Blend::Translucent => glow::ONE_MINUS_SRC_ALPHA,
+        Blend::Additive => glow::ONE,
+    };
+    gl.enable(glow::BLEND);
+    gl.blend_func_separate(glow::SRC_ALPHA, under, glow::ONE, under);
+}
+
+/// A texture's frames, or all of it if it has none.
+fn sprites(texture: &Texture) -> Vec<Sprite> {
+    let sprite = |image: usize, x: f32, y: f32, w: f32, h: f32| {
+        let size = texture.images.get(image)?;
+        let (width, height) = (size.width as f32, size.height as f32);
+        Some(Sprite {
+            image,
+            region: [x / width, y / height, w / width, h / height],
+            ratio: if w > 0.0 { h / w } else { 1.0 },
+        })
+    };
+    if texture.frames.is_empty() {
+        let (w, h) = (texture.width as f32, texture.height as f32);
+        return sprite(0, 0.0, 0.0, w, h).into_iter().collect();
+    }
+    let frames = texture.frames.iter();
+    frames
+        .filter_map(|f| sprite(f.image, f.x, f.y, f.width, f.height))
+        .collect()
 }
 
 /// `mesh` as it fills a buffer, reading the canvas where the layer covers it.

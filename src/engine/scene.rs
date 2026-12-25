@@ -27,6 +27,8 @@ pub const RENDERER_ARG: &str = "--scene-renderer";
 
 /// Between two frames of an animated scene (30 a second).
 const TICK: Duration = Duration::from_millis(33);
+/// Before looking again for a compositor that was not ready for a due frame.
+const RETRY: Duration = Duration::from_millis(2);
 
 /// How often an import the compositor did not answer in time is tried.
 const IMPORT_TRIES: u32 = 20;
@@ -255,6 +257,7 @@ impl Job {
         let mut shown = 0;
         let mut played = Duration::ZERO;
         let mut last = Instant::now();
+        let mut asked = last;
         loop {
             let state = self.shared.state();
             let playing = host.animated && !state.paused;
@@ -263,7 +266,16 @@ impl Job {
             };
             let wake = &self.shared.wake;
             let mut state = if playing {
-                let waited = wake.wait_timeout_while(state, TICK, |s| !s.stop && !s.relayout);
+                // What a frame takes is part of its tick. One that is due and
+                // not taken is soon tried again, but not for ever: a hidden
+                // output answers no frame callbacks.
+                let since = asked.elapsed();
+                let rest = match TICK.checked_sub(since) {
+                    Some(rest) if !rest.is_zero() => rest,
+                    _ if since < TICK * 4 => RETRY,
+                    _ => TICK,
+                };
+                let waited = wake.wait_timeout_while(state, rest, |s| !s.stop && !s.relayout);
                 waited.unwrap_or_else(PoisonError::into_inner).0
             } else {
                 let waited = wake.wait_while(state, asleep);
@@ -286,6 +298,7 @@ impl Job {
 
             match free {
                 Some(index) if host.animated && !paused && self.plane.ready() => {
+                    asked = now;
                     host.frame(index, played.as_secs_f32())?;
                     self.show(&host, &ids, index);
                     shown = index;

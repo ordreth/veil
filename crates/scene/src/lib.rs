@@ -5,6 +5,7 @@ pub mod effect;
 #[cfg(feature = "screen")]
 pub mod link;
 pub mod mdl;
+pub mod particle;
 pub mod pkg;
 pub mod render;
 pub mod scene;

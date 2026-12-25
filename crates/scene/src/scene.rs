@@ -1,5 +1,5 @@
-//! `scene.json`: which pictures are drawn where, under which effects.
-//! Particles, puppets' bones, text, scripts and timelines are not read yet;
+//! `scene.json`: which pictures and particles are drawn where, under which
+//! effects. Puppets' bones, text, scripts and timelines are not read yet;
 //! what this leaves out is listed in [`Scene::skipped`].
 
 use std::collections::HashMap;
@@ -7,8 +7,12 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 use crate::effect::{self, Effect};
+use crate::particle;
 use crate::pkg::Package;
 use crate::{malformed, mdl, Error};
+
+/// Of particles in a scene; the samples' come to a tenth of this.
+const MOST_PARTICLES: usize = 100_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Blend {
@@ -72,6 +76,8 @@ pub struct Scene {
     pub clear: [f32; 3],
     /// Bottom first.
     pub layers: Vec<Layer>,
+    /// Bottom first, each over the first `n` layers.
+    pub particles: Vec<(usize, particle::System)>,
     pub skipped: Vec<String>,
 }
 
@@ -99,13 +105,26 @@ pub fn load(package: &Package) -> Result<Scene, Error> {
         .collect();
 
     let mut layers = Vec::new();
+    let mut particles = Vec::new();
     let mut skipped = Vec::new();
+    let mut room = MOST_PARTICLES;
     for object in objects {
         let name = object["name"].as_str().unwrap_or("unnamed");
-        match layer(package, object, &by_id, [width, height], &mut skipped) {
-            Ok(Some(layer)) => layers.push(layer),
-            Ok(None) => {}
-            Err(why) => skipped.push(format!("{name}: {why}")),
+        let drawn = match object["particle"].as_str() {
+            Some(file) => system(package, file, object, &by_id, &mut skipped).and_then(|found| {
+                if let Some(found) = found {
+                    room = room
+                        .checked_sub(found.most())
+                        .ok_or_else(|| Error::Unsupported("too many particles".into()))?;
+                    particles.push((layers.len(), found));
+                }
+                Ok(())
+            }),
+            None => layer(package, object, &by_id, [width, height], &mut skipped)
+                .map(|found| layers.extend(found)),
+        };
+        if let Err(why) = drawn {
+            skipped.push(format!("{name}: {why}"));
         }
     }
     Ok(Scene {
@@ -113,9 +132,41 @@ pub fn load(package: &Package) -> Result<Scene, Error> {
         height,
         clear,
         layers,
+        particles,
         skipped,
     })
 }
+
+/// The particle system of `object`; `None` if it is hidden.
+fn system(
+    package: &Package,
+    file: &str,
+    object: &Value,
+    by_id: &HashMap<i64, &Value>,
+    skipped: &mut Vec<String>,
+) -> Result<Option<particle::System>, Error> {
+    let Some(chain) = ancestry(object, by_id)? else {
+        return Ok(None);
+    };
+    if attached(&chain) {
+        return Err(Error::Unsupported("attached to a puppet's bone".into()));
+    }
+    let instance = &object["instanceoverride"];
+    particle::load(package, file, instance, placed(&chain), skipped).map(Some)
+}
+
+fn attached(chain: &[&Value]) -> bool {
+    chain.iter().any(|o| !o["attachment"].is_null())
+}
+
+/// Where an object and its parents, nearest first, put its pixels.
+fn placed(chain: &[&Value]) -> Affine {
+    chain
+        .iter()
+        .fold(UNMOVED, |inner, o| compose(placement(o), inner))
+}
+
+const UNMOVED: Affine = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
 /// `None` for what is hidden or draws nothing by design.
 fn layer(
@@ -130,14 +181,14 @@ fn layer(
         return Ok(None);
     };
     let Some(model) = object["image"].as_str() else {
-        for kind in ["particle", "text", "model"] {
+        for kind in ["text", "model"] {
             if !object[kind].is_null() {
                 return unsupported(kind);
             }
         }
         return Ok(None);
     };
-    if chain.iter().any(|o| !o["attachment"].is_null()) {
+    if attached(&chain) {
         return unsupported("attached to a puppet's bone");
     }
     if value(&object["colorBlendMode"]).as_i64().unwrap_or(0) != 0 {
@@ -248,14 +299,7 @@ fn layer(
             Mesh::rectangle(size, offset)
         }
     };
-    const UNMOVED: Affine = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
-    let transform = if fullscreen {
-        UNMOVED
-    } else {
-        chain
-            .iter()
-            .fold(UNMOVED, |inner, o| compose(placement(o), inner))
-    };
+    let transform = if fullscreen { UNMOVED } else { placed(&chain) };
 
     let mut color = [1.0; 4];
     let tint = vector::<3>(value(&object["color"])).unwrap_or([1.0; 3]);
@@ -320,7 +364,7 @@ fn placement(object: &Value) -> Affine {
 }
 
 /// `inner`, then `outer`.
-fn compose(outer: Affine, inner: Affine) -> Affine {
+pub(crate) fn compose(outer: Affine, inner: Affine) -> Affine {
     let [a, b, c, d, x, y] = outer;
     let turn = |u: f32, v: f32| (a * u + c * v, b * u + d * v);
     let (ia, ib) = turn(inner[0], inner[1]);
@@ -335,12 +379,12 @@ pub(crate) fn value(setting: &Value) -> &Value {
     setting.get("value").unwrap_or(setting)
 }
 
-fn number(setting: &Value) -> Option<f32> {
+pub(crate) fn number(setting: &Value) -> Option<f32> {
     value(setting).as_f64().map(|n| n as f32)
 }
 
 /// Vectors are strings of numbers: `"1920.00000 1080.00000 0.00000"`.
-fn vector<const N: usize>(setting: &Value) -> Option<[f32; N]> {
+pub(crate) fn vector<const N: usize>(setting: &Value) -> Option<[f32; N]> {
     let mut parts = setting.as_str()?.split_whitespace();
     let mut out = [0.0; N];
     for slot in &mut out {

@@ -5,6 +5,7 @@ mod common;
 
 use common::{one_channel, package, texture, u32s};
 use veil_scene::effect::Slot;
+use veil_scene::particle::{Cloud, Sprite, System};
 use veil_scene::pkg::{find_assets, Package};
 use veil_scene::{mdl, render::Renderer, scene, tex, Error};
 
@@ -40,7 +41,8 @@ fn layers_are_placed_within_their_parents() {
     assert_eq!(scene.layers.len(), 1);
     assert_eq!(scene.layers[0].transform, [1.0, 0.0, 0.0, 1.0, 1.0, 3.0]);
     assert_eq!(scene.layers[0].mesh.vertices[0], [-1.0, -1.0, 0.0, 1.0]);
-    assert_eq!(scene.skipped, ["dust: unsupported: particle"]);
+    // Its file is not in the package.
+    assert_eq!(scene.skipped, ["dust: p.json is not in the package"]);
 }
 
 #[test]
@@ -281,4 +283,155 @@ fn draws_a_layer_through_its_effects() {
         );
     }
     std::fs::remove_dir_all(dir).expect("cleared");
+}
+
+/// A scene of one particle system at its bottom left corner, with `system`
+/// and `over` what the object says over it.
+fn dusty(system: &str, over: &str, texture: &[u8]) -> Package {
+    let scene = format!(
+        r#"{{
+      "general": {{"clearcolor": "0 0 0", "orthogonalprojection": {{"width": 4, "height": 4}}}},
+      "objects": [{{"id": 1, "name": "dust", "particle": "p.json", "origin": "1 3 0",
+        "instanceoverride": {over}}}]
+    }}"#
+    );
+    Package::parse(package(&[
+        ("scene.json", scene.as_bytes()),
+        ("p.json", system.as_bytes()),
+        ("materials/a.json", MATERIAL.as_bytes()),
+        ("materials/a.tex", texture),
+    ]))
+    .expect("a package")
+}
+
+/// Two particles a second that live for two, rising a pixel a second.
+const DUST: &str = r#"{
+  "material": "materials/a.json", "maxcount": 3,
+  "emitter": [{"name": "sphererandom", "distancemax": 0, "rate": 2}],
+  "initializer": [
+    {"name": "lifetimerandom", "min": 2, "max": 2},
+    {"name": "sizerandom", "min": 2, "max": 2},
+    {"name": "velocityrandom", "min": "0 1 0", "max": "0 1 0"}],
+  "operator": [{"name": "movement"}, {"name": "vortex", "audioprocessingmode": 3}]
+}"#;
+
+/// The corners of the particles at `seconds`, six a particle.
+fn corners(cloud: &mut Cloud, system: &System, seconds: f32) -> Vec<[f32; 8]> {
+    cloud.advance(system, seconds);
+    let sheet = |_: &System| {
+        vec![Sprite {
+            image: 0,
+            region: [0.0, 0.0, 1.0, 1.0],
+            ratio: 1.0,
+        }]
+    };
+    let mut all = Vec::new();
+    cloud.triangles(system, &sheet, &mut |_, _, vertices| {
+        all.extend_from_slice(vertices);
+    });
+    all
+}
+
+#[test]
+fn particles_are_born_move_and_die() {
+    let scene = scene::load(&dusty(DUST, "null", &[])).expect("a scene");
+    assert_eq!(scene.skipped, ["p.json: operator vortex"]);
+    let (below, system) = &scene.particles[0];
+    assert_eq!(*below, 0);
+
+    let mut cloud = Cloud::new(system);
+    assert!(corners(&mut cloud, system, 0.0).is_empty());
+    let one = corners(&mut cloud, system, 0.75);
+    assert_eq!(one.len(), 6);
+    // Its top left corner: a side of 2 about a point that has risen from (1, 3).
+    let [x, y, u, v, ..] = one[0];
+    assert_eq!((x, u, v), (0.0, 0.0, 0.0));
+    assert!(y > 4.0 && y < 4.5, "{y}");
+    // Never more than the system holds, however long it plays.
+    for seconds in [3.0, 10.0, 2_000_000.0] {
+        assert_eq!(
+            corners(&mut cloud, system, seconds).len(),
+            3 * 6,
+            "{seconds}"
+        );
+    }
+    // The same time is the same picture.
+    let again = corners(&mut Cloud::new(system), system, 10.0);
+    assert_eq!(corners(&mut Cloud::new(system), system, 10.0), again);
+}
+
+#[test]
+fn what_the_scene_says_over_a_system_applies() {
+    let over = r#"{"count": 0.5, "size": 2, "alpha": 0.25, "colorn": "1 0 0"}"#;
+    let scene = scene::load(&dusty(DUST, over, &[])).expect("a scene");
+    let system = &scene.particles[0].1;
+    assert_eq!(system.most(), 2);
+    let all = corners(&mut Cloud::new(system), system, 1.6);
+    assert_eq!(all.len(), 2 * 6);
+    // Twice as wide, red, and a quarter there.
+    assert_eq!(all[1][0] - all[0][0], 4.0);
+    assert_eq!(all[0][4..], [1.0, 0.0, 0.0, 0.25]);
+}
+
+#[test]
+fn children_emit_from_their_parents_particles() {
+    let parent = DUST.replace(
+        r#""maxcount": 3,"#,
+        r#""maxcount": 1, "children": [
+            {"name": "c.json", "type": "eventfollow"}, {"name": "p.json"}],"#,
+    );
+    // `p.json` under itself stops at the depth that is allowed.
+    let scene = dusty(&parent, "null", &[]);
+    let loaded = scene::load(&scene).expect("a scene");
+    assert!(
+        loaded.skipped.iter().any(|s| s.contains("too many")),
+        "{:?}",
+        loaded.skipped
+    );
+    assert!(loaded.particles[0].1.most() <= 32);
+}
+
+#[test]
+fn a_system_that_cannot_be_drawn_is_said() {
+    let refracting = r#"{"passes": [{"textures": ["a"], "combos": {"REFRACT": 1}}]}"#;
+    let package = Package::parse(package(&[
+        ("scene.json", SCENE.replace("p.json", "q.json").as_bytes()),
+        ("models/a.json", MODEL.as_bytes()),
+        ("materials/a.json", MATERIAL.as_bytes()),
+        ("materials/r.json", refracting.as_bytes()),
+        ("q.json", br#"{"material": "materials/r.json"}"#),
+    ]))
+    .expect("a package");
+    let scene = scene::load(&package).expect("a scene");
+    assert!(scene.particles.is_empty());
+    let why = "dust: unsupported: particles that refract";
+    assert!(
+        scene.skipped.iter().any(|s| s == why),
+        "{:?}",
+        scene.skipped
+    );
+}
+
+#[test]
+#[ignore = "needs EGL: nix shell nixpkgs#libglvnd, then LD_LIBRARY_PATH=<it>/lib cargo test -p veil-scene -- --ignored"]
+fn draws_particles_of_a_one_channel_texture() {
+    // One big particle that stays where it is born, over all of the canvas.
+    let system = DUST.replace(
+        r#""min": 2, "max": 2},
+    {"name": "velocityrandom", "min": "0 1 0", "max": "0 1 0"}"#,
+        r#""min": 16, "max": 16}"#,
+    );
+    let package = dusty(
+        &system,
+        r#"{"colorn": "0 1 0"}"#,
+        &one_channel(1, 1, &[255]),
+    );
+    let scene = scene::load(&package).expect("a scene");
+    let renderer = Renderer::new().expect("a renderer");
+    let mut skipped = scene.skipped.clone();
+    let drawn = renderer
+        .draw(&package, &scene, 1.0, &mut skipped)
+        .expect("a frame");
+    assert_eq!(skipped, ["p.json: operator vortex"]);
+    assert_eq!(drawn[..4], [0, 255, 0, 255]);
 }
