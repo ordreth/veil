@@ -24,17 +24,24 @@ const OUTPUT: &str = "HEADLESS-1";
 /// A 64x36 scene, blue, with `pixels` (one row) over its top left quarter; with
 /// `frames`, an animated texture.
 fn scene(name: &str, pixels: &[Rgb], frames: &[(f32, f32)]) -> PathBuf {
+    scene_where(name, pixels, frames, "true")
+}
+
+/// As [`scene`], with `visible` as the layer's setting of that name.
+fn scene_where(name: &str, pixels: &[Rgb], frames: &[(f32, f32)], visible: &str) -> PathBuf {
     let bytes: Vec<u8> = pixels
         .iter()
         .flat_map(|&[r, g, b]| [r, g, b, 255])
         .collect();
     let width = pixels.len() as u32;
     let texture = files::texture(width, 1, false, &bytes, frames);
-    let json = r#"{
-      "general": {"clearcolor": "0 0 1", "orthogonalprojection": {"width": 64, "height": 36}},
-      "objects": [{"id": 1, "name": "a", "image": "models/a.json",
-                   "origin": "16 27 0", "size": "32 18"}]
-    }"#;
+    let json = format!(
+        r#"{{
+      "general": {{"clearcolor": "0 0 1", "orthogonalprojection": {{"width": 64, "height": 36}}}},
+      "objects": [{{"id": 1, "name": "a", "image": "models/a.json",
+                   "origin": "16 27 0", "size": "32 18", "visible": {visible}}}]
+    }}"#
+    );
     let package = files::package(&[
         ("scene.json", json.as_bytes()),
         ("models/a.json", br#"{"material": "materials/a.json"}"#),
@@ -51,6 +58,13 @@ fn scene(name: &str, pixels: &[Rgb], frames: &[(f32, f32)]) -> PathBuf {
 
 fn still() -> PathBuf {
     scene("still", &[RED], &[])
+}
+
+/// Red that a script shows and hides, a fifth of a second each.
+fn flashing() -> PathBuf {
+    let visible = r#"{"value": true,
+        "script": "export function update() { return engine.runtime % 0.4 < 0.2; }"}"#;
+    scene_where("flashing", &[RED], &[], visible)
 }
 
 /// Red and green, a fifth of a second each.
@@ -162,6 +176,19 @@ fn an_animated_scene_plays_pauses_and_survives_losing_its_renderer() {
     assert!(killed.expect("run kill").success());
     sway.wait_for_state(OUTPUT, State::Stopped);
     daemon.wait_for_log("the scene renderer stopped answering");
+    assert_eq!(daemon.stop().code(), Some(0));
+}
+
+#[test]
+#[ignore = "needs a GPU: cargo test --features scenes --test scene -- --ignored"]
+fn a_scene_with_a_script_keeps_being_drawn() {
+    let sway = start("scene-flashing");
+    let daemon = sway.daemon(&[]);
+    sway.veil_ok(&["set", "--input", arg(&flashing())]);
+    sway.wait_for_state(OUTPUT, State::Playing);
+    shows(&sway, PICTURE, RED);
+    shows(&sway, PICTURE, BLUE);
+    shows(&sway, PICTURE, RED);
     assert_eq!(daemon.stop().code(), Some(0));
 }
 

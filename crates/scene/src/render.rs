@@ -11,8 +11,10 @@ use khronos_egl as egl;
 use crate::effect::{Effect, Pass, Slot};
 use crate::particle::{Cloud, Sprite, System};
 use crate::pkg::Package;
-use crate::scene::{compose, Affine, Blend, Layer, Mesh, Scene, UNMOVED};
+use crate::scene::{compose, Affine, Blend, Layer, Mesh, Object, Scene, UNMOVED};
+use crate::script::{Constant, Script};
 use crate::tex::{self, Format, Texture};
+use crate::text::Writer;
 use crate::Error;
 
 const VERTEX: &str = "#version 300 es
@@ -100,6 +102,8 @@ struct Setting {
     location: glow::UniformLocation,
     kind: u32,
     data: [f32; 16],
+    /// The constant a script sets it through.
+    scripted: Option<Constant>,
 }
 
 struct ReadyPass {
@@ -119,6 +123,16 @@ struct Chain {
 struct Ready {
     layer: usize,
     chain: Option<Chain>,
+    text: Option<RefCell<Writing>>,
+}
+
+/// A text layer's picture.
+struct Writing {
+    writer: Writer,
+    texture: glow::Texture,
+    /// The text and alignment the picture was drawn with.
+    drawn: Option<[String; 3]>,
+    max_width: f32,
 }
 
 /// The particle systems' program, buffer and textures.
@@ -160,6 +174,8 @@ pub struct Stage<'a> {
     layers: Vec<Ready>,
     particles: Particles,
     buffers: Buffers,
+    /// The scene's scripts, if it has any.
+    script: Option<RefCell<Script>>,
     /// The picture, which is copied to where it is wanted.
     canvas: Target,
 }
@@ -354,8 +370,15 @@ impl Renderer {
             layers: Vec::new(),
             particles,
             buffers: HashMap::new(),
+            script: None,
             canvas,
         };
+        if !scene.scripts.is_empty() {
+            match Script::start(scene, skipped) {
+                Ok(script) => stage.script = Some(RefCell::new(script)),
+                Err(why) => skipped.push(why.to_string()),
+            }
+        }
         let mut effects = Effects {
             renderer: self,
             package,
@@ -383,15 +406,77 @@ impl Renderer {
             }
             let texture = layer.texture.as_deref();
             let uploaded = texture.and_then(|file| stage.textures.get(file));
-            match effects.chain(layer, uploaded, &mut stage.buffers, skipped) {
+            let text = match self.writing(package, &stage, layer, limit) {
+                Ok(text) => text,
+                Err(why) => {
+                    skipped.push(format!("{}: {why}", layer.name));
+                    continue;
+                }
+            };
+            let size = match (&text, uploaded) {
+                (Some(text), _) => Some((text.writer.width, text.writer.height)),
+                // A puppet's mesh reads the whole texture, padding included.
+                (None, Some(Uploaded { texture, .. })) if layer.atlas => {
+                    texture.images.first().map(|i| (i.width, i.height))
+                }
+                _ => None,
+            };
+            let size = size.map_or(layer.size, |(w, h)| [w as f32, h as f32]);
+            let picture = uploaded.is_some() || text.is_some();
+            match effects.chain(layer, size, picture, &mut stage.buffers, skipped) {
                 Ok(chain) => stage.layers.push(Ready {
                     layer: index,
                     chain,
+                    text: text.map(RefCell::new),
                 }),
                 Err(why) => skipped.push(format!("{}: {why}", layer.name)),
             }
         }
         Ok(stage)
+    }
+
+    /// The picture that a text layer's words are drawn into.
+    unsafe fn writing(
+        &self,
+        package: &Package,
+        stage: &Stage<'_>,
+        layer: &Layer,
+        limit: i32,
+    ) -> Result<Option<Writing>, Error> {
+        let Some(style) = &layer.text else {
+            return Ok(None);
+        };
+        // What the scripts have it say now, which the picture has to fit.
+        let script = stage.script.as_ref().map(RefCell::borrow);
+        let objects = script.as_ref().map_or(&stage.scene.objects, |s| &s.objects);
+        let object = layer
+            .chain
+            .first()
+            .and_then(|&i| objects.get(i))
+            .ok_or_else(|| Error::Malformed("a text of no object".into()))?;
+        let writer = Writer::new(package, style, object)?;
+        let (width, height) = (writer.width as i32, writer.height as i32);
+        if width > limit || height > limit {
+            return Err(Error::Unsupported("a text larger than the GPU's".into()));
+        }
+        let gl = &self.gl;
+        let texture = gl.create_texture().map_err(graphics)?;
+        gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+        // Text is often shown much smaller than it is drawn.
+        let levels = width.max(height).ilog2() as i32 + 1;
+        gl.tex_storage_2d(glow::TEXTURE_2D, levels, glow::RGBA8, width, height);
+        sampling(gl, glow::LINEAR, glow::CLAMP_TO_EDGE);
+        gl.tex_parameter_i32(
+            glow::TEXTURE_2D,
+            glow::TEXTURE_MIN_FILTER,
+            glow::LINEAR_MIPMAP_LINEAR as i32,
+        );
+        Ok(Some(Writing {
+            writer,
+            texture,
+            drawn: None,
+            max_width: 0.0,
+        }))
     }
 
     unsafe fn particles(&self) -> Result<Particles, Error> {
@@ -629,13 +714,14 @@ struct Effects<'a, 's> {
 }
 
 impl<'s> Effects<'_, 's> {
-    /// The effects of `layer` that can be drawn. A picture is drawn without
-    /// the others; a layer of a plain color, or of what is under it, is not
+    /// The effects of `layer` that can be drawn, in buffers of `size`. A
+    /// picture is drawn without the others; a layer of a plain color, or of what is under it, is not
     /// drawn at all then, and is an error.
     unsafe fn chain(
         &mut self,
         layer: &'s Layer,
-        picture: Option<&Uploaded>,
+        size: [f32; 2],
+        picture: bool,
         buffers: &mut Buffers,
         skipped: &mut Vec<String>,
     ) -> Result<Option<Chain>, Error> {
@@ -643,19 +729,13 @@ impl<'s> Effects<'_, 's> {
             return Ok(None);
         }
         let side = |n: f32| (n.round() as i32).clamp(1, self.limit);
-        let size = match picture {
-            // A puppet's mesh reads the whole texture, padding included.
-            Some(Uploaded { texture, .. }) if layer.atlas => match texture.images.first() {
-                Some(image) => (image.width as i32, image.height as i32),
-                None => return Ok(None),
-            },
-            _ => (side(layer.size[0]), side(layer.size[1])),
-        };
+        let size = (side(size[0]), side(size[1]));
         let mut effects = Vec::new();
         for effect in &layer.effects {
-            match self.effect(effect, size, buffers) {
+            let object = layer.chain.first().copied().unwrap_or_default();
+            match self.effect(object, effect, size, buffers) {
                 Ok(passes) => effects.push(passes),
-                Err(why) if picture.is_none() => return Err(why),
+                Err(why) if !picture => return Err(why),
                 Err(why) => {
                     skipped.push(format!("{}: {}: {why}", layer.name, effect.name));
                 }
@@ -684,6 +764,7 @@ impl<'s> Effects<'_, 's> {
 
     unsafe fn effect(
         &mut self,
+        object: usize,
         effect: &'s Effect,
         size: Size,
         buffers: &mut Buffers,
@@ -697,12 +778,18 @@ impl<'s> Effects<'_, 's> {
         for (number, &of) in sizes.iter().enumerate() {
             self.reserve(buffers, of, 2 + number)?;
         }
-        let passes = effect.passes.iter();
-        passes.map(|pass| self.pass(pass, size, &sizes)).collect()
+        let passes = effect.passes.iter().enumerate();
+        passes
+            .map(|(number, pass)| {
+                let at = (object, effect.index, number);
+                self.pass(at, pass, size, &sizes)
+            })
+            .collect()
     }
 
     unsafe fn pass(
         &mut self,
+        (object, effect, number): (usize, usize, usize),
         pass: &'s Pass,
         size: Size,
         sizes: &[Size],
@@ -800,13 +887,7 @@ impl<'s> Effects<'_, 's> {
                 .cloned()
                 .or_else(|| self.builtin(name, size, &resolutions))
             {
-                // One number for a vector is that number in all of it.
-                if let [only] = value[..] {
-                    data = [only; 16];
-                } else {
-                    let count = value.len().min(16);
-                    data[..count].copy_from_slice(&value[..count]);
-                }
+                data = uniform_data(&value);
             } else {
                 // The matrices the engine would set; the square needs none.
                 let side = match uniform.utype {
@@ -817,10 +898,12 @@ impl<'s> Effects<'_, 's> {
                 };
                 (0..side).for_each(|i| data[i * side + i] = 1.0);
             }
+            let scripted = pass.scripted.get(name);
             settings.push(Setting {
                 location,
                 kind: uniform.utype,
                 data,
+                scripted: scripted.map(|key| (object, effect, number, key.clone())),
             });
         }
 
@@ -863,14 +946,25 @@ impl<'s> Effects<'_, 's> {
     }
 }
 
-unsafe fn set(gl: &glow::Context, setting: &Setting) {
-    let Setting {
-        location,
-        kind,
-        data: d,
-    } = setting;
-    let at = Some(location);
-    match *kind {
+/// A value as GL takes it; one number for a vector is that number in all of it.
+fn uniform_data(value: &[f32]) -> [f32; 16] {
+    if let [only] = value[..] {
+        return [only; 16];
+    }
+    let mut data = [0.0; 16];
+    let count = value.len().min(16);
+    data[..count].copy_from_slice(&value[..count]);
+    data
+}
+
+unsafe fn set(gl: &glow::Context, setting: &Setting, scripted: Option<&Script>) {
+    let value = setting
+        .scripted
+        .as_ref()
+        .and_then(|name| scripted?.constants.get(name));
+    let data = value.map_or(setting.data, |v| uniform_data(v));
+    let (at, d) = (Some(&setting.location), &data);
+    match setting.kind {
         glow::FLOAT => gl.uniform_1_f32(at, d[0]),
         glow::FLOAT_VEC2 => gl.uniform_2_f32(at, d[0], d[1]),
         glow::FLOAT_VEC3 => gl.uniform_3_f32(at, d[0], d[1], d[2]),
@@ -889,6 +983,7 @@ impl Stage<'_> {
         let mut chains = self.layers.iter().filter_map(|l| l.chain.as_ref());
         !self.particles.clouds.is_empty()
             || !self.scene.rigs.is_empty()
+            || self.script.is_some()
             || self.textures.values().any(|t| t.texture.frames.len() > 1)
             || chains.any(|c| c.effects.iter().flatten().any(|p| p.time.is_some()))
     }
@@ -942,6 +1037,16 @@ impl Stage<'_> {
 
     unsafe fn compose_unsafe(&self, seconds: f32) {
         let (gl, scene) = (self.gl, self.scene);
+        if let Some(script) = &self.script {
+            let mut failed = Vec::new();
+            script.borrow_mut().advance(seconds, &mut failed);
+            for why in failed {
+                eprintln!("scene renderer: {why}");
+            }
+        }
+        let script = self.script.as_ref().map(RefCell::borrow);
+        let script = script.as_deref();
+        let objects = script.map_or(&scene.objects, |s| &s.objects);
         let canvas_size = (scene.width as i32, scene.height as i32);
         self.into(self.canvas, canvas_size);
         let [r, g, b] = scene.clear;
@@ -959,6 +1064,13 @@ impl Stage<'_> {
             let Some(layer) = scene.layers.get(ready.layer) else {
                 continue;
             };
+            let chain = layer.chain.iter().filter_map(|&i| objects.get(i));
+            let Some(object) = layer.chain.first().and_then(|&i| objects.get(i)) else {
+                continue;
+            };
+            if chain.clone().any(|o| !o.visible) {
+                continue;
+            }
             let (mut name, mut region) = (self.white, WHOLE);
             let file = layer.texture.as_deref();
             if let Some(Uploaded { texture, names }) = file.and_then(|f| self.textures.get(f)) {
@@ -969,9 +1081,21 @@ impl Stage<'_> {
                 name = names[image];
             }
 
+            let mut written = None;
+            if let Some(text) = &ready.text {
+                let mut text = text.borrow_mut();
+                name = self.write(&mut text, object);
+                written = Some(text_mesh(&text.writer, object));
+            }
+
             // Canvas pixels to clip space.
             let moved = layer.follow.map_or(UNMOVED, |f| f.moved(&poses));
-            let transform = compose(moved, layer.transform);
+            let placed = if script.is_some() && !layer.fixed {
+                chain.fold(UNMOVED, |inner, o| compose(o.placement(), inner))
+            } else {
+                layer.transform
+            };
+            let transform = compose(moved, placed);
             let [a, b, c, d, x, y] = transform;
             let (sx, sy) = (2.0 / scene.width as f32, 2.0 / scene.height as f32);
             #[rustfmt::skip]
@@ -981,8 +1105,14 @@ impl Stage<'_> {
                 x * sx - 1.0, y * sy - 1.0, 1.0,
             ];
             let mut color = layer.color;
+            if script.is_some() {
+                let [r, g, b] = object.color.map(|c| c * layer.brightness);
+                color = [r, g, b, object.alpha];
+            }
+            let mesh = written.as_ref().unwrap_or(&layer.mesh);
             if let Some(chain) = &ready.chain {
-                (name, color) = self.run(layer, chain, transform, name, region, seconds);
+                let inputs = (mesh, transform, name, region, color);
+                (name, color) = self.run(layer, chain, inputs, script, seconds);
                 region = WHOLE;
                 self.into(self.canvas, canvas_size);
             }
@@ -995,7 +1125,7 @@ impl Stage<'_> {
                     indices: layer.mesh.indices.clone(),
                 })
             });
-            let mesh = posed.as_ref().unwrap_or(&layer.mesh);
+            let mesh = posed.as_ref().unwrap_or(mesh);
             self.draw_mesh(mesh, name, &place, region, color, layer.atlas);
         }
         for (index, cloud) in clouds {
@@ -1046,6 +1176,32 @@ impl Stage<'_> {
         });
     }
 
+    /// Draws the words again if they are not those in the picture.
+    unsafe fn write(&self, text: &mut Writing, object: &Object) -> glow::Texture {
+        let wanted = [&object.text, &object.halign, &object.valign];
+        let same = text.drawn.as_ref().is_some_and(|d| d.iter().eq(wanted));
+        if !same || text.max_width != object.maxwidth {
+            let gl = self.gl;
+            let pixels = text.writer.write(object);
+            gl.bind_texture(glow::TEXTURE_2D, Some(text.texture));
+            gl.tex_sub_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                0,
+                0,
+                text.writer.width as i32,
+                text.writer.height as i32,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(Some(&pixels)),
+            );
+            gl.generate_mipmap(glow::TEXTURE_2D);
+            text.drawn = Some(wanted.map(Clone::clone));
+            text.max_width = object.maxwidth;
+        }
+        text.texture
+    }
+
     unsafe fn into(&self, target: Target, (width, height): Size) {
         self.gl
             .bind_framebuffer(glow::FRAMEBUFFER, Some(target.framebuffer));
@@ -1092,9 +1248,14 @@ impl Stage<'_> {
         &self,
         layer: &Layer,
         chain: &Chain,
-        transform: Affine,
-        picture: glow::Texture,
-        region: [f32; 4],
+        (mesh, transform, picture, region, tint): (
+            &Mesh,
+            Affine,
+            glow::Texture,
+            [f32; 4],
+            [f32; 4],
+        ),
+        script: Option<&Script>,
         seconds: f32,
     ) -> (glow::Texture, [f32; 4]) {
         let gl = self.gl;
@@ -1108,21 +1269,18 @@ impl Stage<'_> {
 
         // A picture is tinted when it is put on the canvas; a plain color has
         // to be there for the effects.
-        let [r, g, b, alpha] = layer.color;
-        let after = if layer.texture.is_some() {
-            layer.color
+        let [r, g, b, alpha] = tint;
+        let pictured = layer.texture.is_some() || layer.text.is_some();
+        let after = if pictured {
+            tint
         } else {
             [1.0, 1.0, 1.0, alpha]
         };
         if layer.backdrop {
-            let under = backdrop(&layer.mesh, transform, self.scene);
+            let under = backdrop(mesh, transform, self.scene);
             self.draw_mesh(&under, self.canvas.texture, &UNPLACED, WHOLE, WHITE, false);
         } else {
-            let color = if layer.texture.is_some() {
-                WHITE
-            } else {
-                [r, g, b, 1.0]
-            };
+            let color = if pictured { WHITE } else { [r, g, b, 1.0] };
             let square = Mesh {
                 vertices: vec![
                     [-1.0, -1.0, 0.0, 0.0],
@@ -1142,7 +1300,7 @@ impl Stage<'_> {
                 let (of, index) = pass.target.unwrap_or((size, 1 - current));
                 self.into(target(of, index), of);
                 gl.use_program(Some(pass.program));
-                pass.settings.iter().for_each(|s| set(gl, s));
+                pass.settings.iter().for_each(|s| set(gl, s, script));
                 gl.uniform_1_f32(pass.time.as_ref(), seconds);
                 for (unit, texture) in &pass.textures {
                     gl.active_texture(glow::TEXTURE0 + unit);
@@ -1194,6 +1352,24 @@ fn sprites(texture: &Texture) -> Vec<Sprite> {
     frames
         .filter_map(|f| sprite(f.image, f.x, f.y, f.width, f.height))
         .collect()
+}
+
+/// Where a text's picture goes: its box, without the padding, has the origin
+/// on the side the alignment names.
+fn text_mesh(writer: &Writer, object: &Object) -> Mesh {
+    let size = [writer.width as f32, writer.height as f32];
+    let inset = |length: f32| length / 2.0 - writer.padding();
+    let x = match object.halign.as_str() {
+        "left" => inset(size[0]),
+        "right" => -inset(size[0]),
+        _ => 0.0,
+    };
+    let y = match object.valign.as_str() {
+        "top" => -inset(size[1]),
+        "bottom" => inset(size[1]),
+        _ => 0.0,
+    };
+    Mesh::rectangle(size, [x, y])
 }
 
 /// `mesh` as it fills a buffer, reading the canvas where the layer covers it.

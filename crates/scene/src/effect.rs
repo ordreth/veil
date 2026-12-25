@@ -35,6 +35,8 @@ pub struct Pass {
     pub textures: BTreeMap<u32, Slot>,
     /// By uniform name.
     pub values: HashMap<String, Vec<f32>>,
+    /// The uniforms that a script sets, with the scene's name for each.
+    pub scripted: HashMap<String, String>,
     /// The buffer it draws into; `None` is the layer itself.
     pub target: Option<usize>,
 }
@@ -42,13 +44,15 @@ pub struct Pass {
 #[derive(Debug)]
 pub struct Effect {
     pub name: String,
+    /// Its place among the object's effects, hidden ones counted.
+    pub index: usize,
     /// Each buffer's size is the layer's divided by this.
     pub scales: Vec<u32>,
     pub passes: Vec<Pass>,
 }
 
-/// The effect a layer's `instance` entry asks for.
-pub fn load(package: &Package, instance: &Value) -> Result<Effect, Error> {
+/// The effect a layer's `instance` entry, number `index`, asks for.
+pub fn load(package: &Package, index: usize, instance: &Value) -> Result<Effect, Error> {
     let file = instance["file"]
         .as_str()
         .ok_or_else(|| malformed("an effect without a file"))?;
@@ -107,6 +111,7 @@ pub fn load(package: &Package, instance: &Value) -> Result<Effect, Error> {
     let name = file.rsplit('/').nth(1).unwrap_or(file).into();
     Ok(Effect {
         name,
+        index,
         scales,
         passes,
     })
@@ -199,7 +204,17 @@ fn load_pass(
         })
         .collect();
 
+    let scripted = uniforms
+        .iter()
+        .filter_map(|u| {
+            let key = u.note["material"].as_str()?;
+            let script = &instance["constantshadervalues"][key]["script"];
+            script.is_string().then(|| (u.name.clone(), key.into()))
+        })
+        .collect();
+
     Ok(Pass {
+        scripted,
         vertex: shader::assemble(&vertex, Stage::Vertex, &combos),
         fragment: shader::assemble(&fragment, Stage::Fragment, &combos),
         textures,

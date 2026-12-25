@@ -10,8 +10,10 @@ pub mod pkg;
 pub mod puppet;
 pub mod render;
 pub mod scene;
+pub mod script;
 mod shader;
 pub mod tex;
+mod text;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

@@ -7,6 +7,7 @@ use common::{one_channel, package, texture, u32s};
 use veil_scene::effect::Slot;
 use veil_scene::particle::{Cloud, Sprite, System};
 use veil_scene::pkg::{find_assets, Package};
+use veil_scene::script::Script;
 use veil_scene::{mdl, render::Renderer, scene, tex, Error};
 
 const SCENE: &str = r#"{
@@ -597,4 +598,135 @@ fn draws_a_puppet_where_its_bones_are() {
     assert_eq!(row(0.5, 1.0), [0, 0, 1, 0, 0, 0, 0, 0]);
     // Past the picture's edge there is nothing.
     assert_eq!(row(1.5, 0.0), [0; 8]);
+}
+
+/// A scene of one hidden group, with `script` on its `property`.
+fn scripted(property: &str, value: &str, script: &str) -> scene::Scene {
+    let script = serde_json::to_string(script).expect("a string");
+    let json = format!(
+        r#"{{"general": {{"orthogonalprojection": {{"width": 4, "height": 4}}}},
+            "objects": [{{"id": 1, "name": "a",
+              "{property}": {{"value": {value}, "script": {script},
+                "scriptproperties": {{"step": {{"user": "x", "value": 3}}}}}}}}]}}"#
+    );
+    scene::load(&sample(&json, &[])).expect("a scene")
+}
+
+fn run(scene: &scene::Scene, seconds: f32) -> (Script, Vec<String>) {
+    let mut failed = Vec::new();
+    let mut script = Script::start(scene, &mut failed).expect("scripts");
+    script.advance(seconds, &mut failed);
+    (script, failed)
+}
+
+#[test]
+fn scripts_move_their_objects() {
+    let scene = scripted(
+        "origin",
+        r#""1 2 0""#,
+        "'use strict';
+         import * as WEMath from 'WEMath';
+         export var scriptProperties = createScriptProperties()
+             .addSlider({ name: 'step', value: 1 }).finish();
+         export function update(value) {
+             value.x = WEMath.mix(0, scriptProperties.step, 2);
+             return value;
+         }",
+    );
+    let (script, failed) = run(&scene, 0.1);
+    assert_eq!(failed, Vec::<String>::new());
+    assert_eq!(script.objects[0].origin, [6.0, 2.0, 0.0]);
+}
+
+#[test]
+fn scripts_wait_with_timers_and_hear_that_nothing_plays() {
+    let scene = scripted(
+        "text",
+        r#""-""#,
+        "let text = 'start';
+         export function init() { engine.setTimeout(() => { text += ' later'; }, 500); }
+         export function mediaPlaybackChanged(e) { text += ' ' + e.state; }
+         export function update() { return text; }",
+    );
+    assert_eq!(run(&scene, 0.2).0.objects[0].text, "start 0");
+    assert_eq!(run(&scene, 1.0).0.objects[0].text, "start 0 later");
+}
+
+#[test]
+fn a_script_that_fails_changes_nothing() {
+    for code in [
+        "export function update() { throw new Error('no'); }",
+        "import * as os from 'os'; export function update() { return true; }",
+        "export function update( {",
+    ] {
+        let (script, failed) = run(&scripted("visible", "false", code), 0.1);
+        assert!(!script.objects[0].visible, "{code}");
+        assert_eq!(failed.len(), 1, "{code}: {failed:?}");
+    }
+}
+
+#[test]
+fn failures_are_not_told_for_ever() {
+    let code = "export function update() {
+        engine.setTimeout(() => { throw new Error('again'); }, 0);
+    }";
+    let (_, failed) = run(&scripted("alpha", "1", code), 5.0);
+    assert_eq!(failed.len(), 32);
+}
+
+#[test]
+fn a_script_cannot_take_all_the_time_or_memory() {
+    // Stopped mid-tick, and nothing after it runs.
+    let forever = scripted(
+        "alpha",
+        "1",
+        "let n = 0; export function update() { if (n++) for (;;) {} return 0.5; }",
+    );
+    let (script, failed) = run(&forever, 1.0);
+    assert_eq!(script.objects[0].alpha, 0.5);
+    assert!(
+        matches!(&failed[..], [why] if why.starts_with("scripts stopped")),
+        "{failed:?}"
+    );
+
+    let greedy = scripted(
+        "alpha",
+        "1",
+        "export function update() { const a = []; for (;;) a.push(new Array(1e6).fill(0)); }",
+    );
+    let (script, failed) = run(&greedy, 0.1);
+    assert_eq!(script.objects[0].alpha, 1.0);
+    assert!(!failed.is_empty());
+}
+
+#[test]
+#[ignore = "needs a GPU and a system font"]
+fn text_is_drawn_and_follows_its_script() {
+    let json = r#"{
+      "general": {"clearcolor": "0 0 0", "orthogonalprojection": {"width": 64, "height": 32}},
+      "objects": [{"id": 1, "name": "t", "font": "systemfont_arial", "pointsize": 4,
+        "origin": "32 16 0", "size": "20 20", "horizontalalign": "left",
+        "text": {"value": "", "script": "export function update() { return engine.runtime < 1 ? '' : 'WW'; }"}}]
+    }"#;
+    let package = sample(json, &[]);
+    let scene = scene::load(&package).expect("a scene");
+    let renderer = Renderer::new().expect("a renderer");
+    let mut skipped = scene.skipped.clone();
+    // Lit pixels left and right of the origin, where the text starts.
+    let mut lit = |seconds| {
+        let pixels = renderer
+            .draw(&package, &scene, seconds, &mut skipped)
+            .expect("a picture");
+        let mut sides = [0; 2];
+        for (i, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
+            if pixel[0] > 128 {
+                sides[usize::from(i % 64 >= 32)] += 1;
+            }
+        }
+        sides
+    };
+    assert_eq!(lit(0.0), [0, 0]);
+    let [left, right] = lit(2.0);
+    assert!(left == 0 && right > 20, "{left} {right}");
+    assert_eq!(skipped, Vec::<String>::new());
 }
