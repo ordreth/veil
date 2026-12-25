@@ -7,8 +7,9 @@ use std::collections::HashMap;
 use glow::HasContext;
 use khronos_egl as egl;
 
+use crate::effect::{Effect, Pass, Slot};
 use crate::pkg::Package;
-use crate::scene::{Blend, Scene};
+use crate::scene::{Affine, Blend, Layer, Mesh, Scene};
 use crate::tex::{self, Format, Texture};
 use crate::Error;
 
@@ -30,6 +31,14 @@ in vec2 uv;
 out vec4 pixel;
 void main() { pixel = texture(image, uv) * color; }";
 
+/// The attributes of the effects' shaders, at these locations.
+const EFFECT_ATTRIBUTES: [&str; 2] = ["a_Position", "a_TexCoord"];
+
+/// Leaves a mesh's points where they are.
+const UNPLACED: [f32; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+const WHOLE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+const WHITE: [f32; 4] = [1.0; 4];
+
 pub(crate) fn graphics(what: impl std::fmt::Display) -> Error {
     Error::Graphics(what.to_string())
 }
@@ -37,6 +46,51 @@ pub(crate) fn graphics(what: impl std::fmt::Display) -> Error {
 struct Uploaded {
     texture: Texture,
     names: Vec<glow::Texture>,
+}
+
+/// A picture that can be drawn into.
+#[derive(Clone, Copy)]
+struct Target {
+    texture: glow::Texture,
+    framebuffer: glow::Framebuffer,
+}
+
+type Size = (i32, i32);
+
+/// The buffers effects draw into, shared by all layers: of each size, the two
+/// a layer goes back and forth between, then the effects' own.
+type Buffers = HashMap<Size, Vec<Target>>;
+
+enum Input {
+    Previous,
+    Buffer(Size, usize),
+    Texture(glow::Texture),
+}
+
+/// A uniform of a pass, ready to set.
+struct Setting {
+    location: glow::UniformLocation,
+    kind: u32,
+    data: [f32; 16],
+}
+
+struct ReadyPass {
+    program: glow::Program,
+    settings: Vec<Setting>,
+    time: Option<glow::UniformLocation>,
+    textures: Vec<(u32, Input)>,
+    target: Option<(Size, usize)>,
+}
+
+/// A layer's effects, and the size of the buffers it goes through.
+struct Chain {
+    size: Size,
+    effects: Vec<Vec<ReadyPass>>,
+}
+
+struct Ready {
+    layer: usize,
+    chain: Option<Chain>,
 }
 
 pub struct Renderer {
@@ -57,8 +111,16 @@ pub struct Stage<'a> {
     place: Option<glow::UniformLocation>,
     region: Option<glow::UniformLocation>,
     color: Option<glow::UniformLocation>,
+    /// A mesh of the layers', and the square the effects draw.
+    mesh: glow::VertexArray,
+    points: glow::Buffer,
+    square: glow::VertexArray,
     white: glow::Texture,
     textures: HashMap<&'a str, Uploaded>,
+    layers: Vec<Ready>,
+    buffers: Buffers,
+    /// The picture, which is copied to where it is wanted.
+    canvas: Target,
 }
 
 impl Renderer {
@@ -118,7 +180,7 @@ impl Renderer {
     }
 
     /// The scene as it looks `seconds` after its start, as RGBA rows from the
-    /// top. Layers whose texture cannot be read are added to `skipped`.
+    /// top. What cannot be drawn is added to `skipped`.
     pub fn draw(
         &self,
         package: &Package,
@@ -131,22 +193,11 @@ impl Renderer {
         let (width, height) = (scene.width as i32, scene.height as i32);
         let row = scene.width as usize * 4;
         let mut pixels = vec![0; row * scene.height as usize];
+        stage.compose(seconds)?;
         // SAFETY: the context is current (see `new`), and `pixels` has the
         // size the read writes.
         unsafe {
-            let target = gl.create_texture().map_err(graphics)?;
-            gl.bind_texture(glow::TEXTURE_2D, Some(target));
-            gl.tex_storage_2d(glow::TEXTURE_2D, 1, glow::RGBA8, width, height);
-            let framebuffer = gl.create_framebuffer().map_err(graphics)?;
-            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
-            gl.framebuffer_texture_2d(
-                glow::FRAMEBUFFER,
-                glow::COLOR_ATTACHMENT0,
-                glow::TEXTURE_2D,
-                Some(target),
-                0,
-            );
-            stage.paint(seconds, false)?;
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(stage.canvas.framebuffer));
             gl.read_pixels(
                 0,
                 0,
@@ -156,8 +207,6 @@ impl Renderer {
                 glow::UNSIGNED_BYTE,
                 glow::PixelPackData::Slice(Some(&mut pixels)),
             );
-            gl.delete_texture(target);
-            gl.delete_framebuffer(framebuffer);
         }
         // GL's first row is the bottom one, and the screen is opaque.
         let mut flipped: Vec<u8> = pixels.chunks_exact(row).rev().flatten().copied().collect();
@@ -165,8 +214,8 @@ impl Renderer {
         Ok(flipped)
     }
 
-    /// Uploads what the scene draws. Layers whose texture cannot be read are
-    /// added to `skipped`.
+    /// Uploads what the scene draws and compiles its effects. What cannot be
+    /// drawn is added to `skipped`.
     pub fn prepare<'a>(
         &'a self,
         package: &Package,
@@ -190,19 +239,37 @@ impl Renderer {
         if scene.width as i32 > limit || scene.height as i32 > limit {
             return Err(Error::Unsupported("a canvas larger than the GPU's".into()));
         }
+        // Rows of one and two channel textures are not padded.
+        gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
 
-        let program = self.program()?;
-        let array = gl.create_vertex_array().map_err(graphics)?;
-        gl.bind_vertex_array(Some(array));
+        let program = self.program(VERTEX, FRAGMENT, &["vertex"])?;
+        let mesh = gl.create_vertex_array().map_err(graphics)?;
+        gl.bind_vertex_array(Some(mesh));
         let vertices = gl.create_buffer().map_err(graphics)?;
         let indices = gl.create_buffer().map_err(graphics)?;
         gl.bind_buffer(glow::ARRAY_BUFFER, Some(vertices));
         gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(indices));
-        let vertex = gl
-            .get_attrib_location(program, "vertex")
-            .ok_or_else(|| graphics("no vertex attribute"))?;
-        gl.enable_vertex_attrib_array(vertex);
-        gl.vertex_attrib_pointer_f32(vertex, 4, glow::FLOAT, false, 16, 0);
+        gl.enable_vertex_attrib_array(0);
+        gl.vertex_attrib_pointer_f32(0, 4, glow::FLOAT, false, 16, 0);
+
+        // The effects' square: the corners of a buffer and of its texture.
+        let square = gl.create_vertex_array().map_err(graphics)?;
+        gl.bind_vertex_array(Some(square));
+        let corners = gl.create_buffer().map_err(graphics)?;
+        gl.bind_buffer(glow::ARRAY_BUFFER, Some(corners));
+        #[rustfmt::skip]
+        let points: [f32; 16] = [
+            -1.0, -1.0, 0.0, 0.0,
+            1.0, -1.0, 1.0, 0.0,
+            -1.0, 1.0, 0.0, 1.0,
+            1.0, 1.0, 1.0, 1.0,
+        ];
+        let points: Vec<u8> = points.iter().flat_map(|n| n.to_ne_bytes()).collect();
+        gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &points, glow::STATIC_DRAW);
+        for (location, offset) in [(0, 0), (1, 8)] {
+            gl.enable_vertex_attrib_array(location);
+            gl.vertex_attrib_pointer_f32(location, 2, glow::FLOAT, false, 16, offset);
+        }
 
         let white = gl.create_texture().map_err(graphics)?;
         gl.bind_texture(glow::TEXTURE_2D, Some(white));
@@ -219,65 +286,138 @@ impl Renderer {
             glow::PixelUnpackData::Slice(Some(&[255; 4])),
         );
 
-        // Scenes repeat their textures.
-        let mut textures: HashMap<&str, Uploaded> = HashMap::new();
-        for layer in &scene.layers {
-            let Some(file) = &layer.texture else { continue };
-            if !textures.contains_key(file.as_str()) {
-                match self.upload(package, file, limit) {
-                    Ok(uploaded) => {
-                        textures.insert(file, uploaded);
-                    }
-                    Err(e) => skipped.push(format!("{}: {e}", layer.name)),
-                }
-            }
-        }
-        Ok(Stage {
+        let canvas = self.target((scene.width as i32, scene.height as i32))?;
+        let mut stage = Stage {
             gl,
             scene,
             program,
             place: gl.get_uniform_location(program, "place"),
             region: gl.get_uniform_location(program, "region"),
             color: gl.get_uniform_location(program, "color"),
+            mesh,
+            points: vertices,
+            square,
             white,
-            textures,
+            textures: HashMap::new(),
+            layers: Vec::new(),
+            buffers: HashMap::new(),
+            canvas,
+        };
+        let mut effects = Effects {
+            renderer: self,
+            package,
+            scene,
+            limit,
+            white,
+            textures: HashMap::new(),
+            programs: HashMap::new(),
+        };
+
+        for (index, layer) in scene.layers.iter().enumerate() {
+            // Scenes use a texture more than once.
+            if let Some(file) = &layer.texture {
+                if !stage.textures.contains_key(file.as_str()) {
+                    match self.upload(package, file, limit, false) {
+                        Ok(uploaded) => {
+                            stage.textures.insert(file, uploaded);
+                        }
+                        Err(e) => {
+                            skipped.push(format!("{}: {e}", layer.name));
+                            continue;
+                        }
+                    }
+                }
+            }
+            let texture = layer.texture.as_deref();
+            let uploaded = texture.and_then(|file| stage.textures.get(file));
+            match effects.chain(layer, uploaded, &mut stage.buffers, skipped) {
+                Ok(chain) => stage.layers.push(Ready {
+                    layer: index,
+                    chain,
+                }),
+                Err(why) => skipped.push(format!("{}: {why}", layer.name)),
+            }
+        }
+        Ok(stage)
+    }
+
+    unsafe fn target(&self, (width, height): Size) -> Result<Target, Error> {
+        let gl = &self.gl;
+        let texture = gl.create_texture().map_err(graphics)?;
+        gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+        gl.tex_storage_2d(glow::TEXTURE_2D, 1, glow::RGBA8, width, height);
+        sampling(gl, glow::LINEAR, glow::CLAMP_TO_EDGE);
+        let framebuffer = gl.create_framebuffer().map_err(graphics)?;
+        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
+        gl.framebuffer_texture_2d(
+            glow::FRAMEBUFFER,
+            glow::COLOR_ATTACHMENT0,
+            glow::TEXTURE_2D,
+            Some(texture),
+            0,
+        );
+        if gl.check_framebuffer_status(glow::FRAMEBUFFER) != glow::FRAMEBUFFER_COMPLETE {
+            return Err(graphics("the GPU cannot make a buffer of this size"));
+        }
+        Ok(Target {
+            texture,
+            framebuffer,
         })
     }
 
-    unsafe fn program(&self) -> Result<glow::Program, Error> {
+    unsafe fn program(
+        &self,
+        vertex: &str,
+        fragment: &str,
+        attributes: &[&str],
+    ) -> Result<glow::Program, Error> {
         let gl = &self.gl;
         let program = gl.create_program().map_err(graphics)?;
         for (kind, source) in [
-            (glow::VERTEX_SHADER, VERTEX),
-            (glow::FRAGMENT_SHADER, FRAGMENT),
+            (glow::VERTEX_SHADER, vertex),
+            (glow::FRAGMENT_SHADER, fragment),
         ] {
             let shader = gl.create_shader(kind).map_err(graphics)?;
             gl.shader_source(shader, source);
             gl.compile_shader(shader);
+            if !gl.get_shader_compile_status(shader) {
+                return Err(graphics(first_error(&gl.get_shader_info_log(shader))));
+            }
             gl.attach_shader(program, shader);
             gl.delete_shader(shader);
         }
+        for (location, name) in (0..).zip(attributes) {
+            gl.bind_attrib_location(program, location, name);
+        }
         gl.link_program(program);
         if !gl.get_program_link_status(program) {
-            return Err(graphics(gl.get_program_info_log(program)));
+            return Err(graphics(first_error(&gl.get_program_info_log(program))));
         }
         Ok(program)
     }
 
-    unsafe fn upload(&self, package: &Package, file: &str, limit: i32) -> Result<Uploaded, Error> {
+    unsafe fn upload(
+        &self,
+        package: &Package,
+        file: &str,
+        limit: i32,
+        for_effect: bool,
+    ) -> Result<Uploaded, Error> {
         const DXT1: u32 = 0x83F1;
         const DXT3: u32 = 0x83F2;
         const DXT5: u32 = 0x83F3;
         let gl = &self.gl;
         let bytes = package
-            .get(file)
+            .read(file)
             .ok_or_else(|| Error::Malformed(format!("{file} is not in the package")))?;
-        let texture = tex::parse(bytes)?;
+        let mut texture = tex::parse(&bytes)?;
         let compressed = match texture.format {
             Format::Rgba8 => None,
             Format::Dxt1 => Some(DXT1),
             Format::Dxt3 => Some(DXT3),
             Format::Dxt5 => Some(DXT5),
+            // Masks; as a picture they would need their channels spread.
+            Format::Rg8 | Format::R8 if for_effect => None,
             Format::Rg8 | Format::R8 => {
                 return Err(Error::Unsupported("a one or two channel picture".into()))
             }
@@ -293,6 +433,16 @@ impl Renderer {
             glow::NEAREST
         } else {
             glow::LINEAR
+        };
+        let wrap = if for_effect && !texture.clamp {
+            glow::REPEAT
+        } else {
+            glow::CLAMP_TO_EDGE
+        };
+        let (internal, channels) = match texture.format {
+            Format::Rg8 => (glow::RG8, glow::RG),
+            Format::R8 => (glow::R8, glow::RED),
+            _ => (glow::RGBA8, glow::RGBA),
         };
         let mut names = Vec::new();
         for image in &texture.images {
@@ -316,77 +466,401 @@ impl Renderer {
                 None => gl.tex_image_2d(
                     glow::TEXTURE_2D,
                     0,
-                    glow::RGBA8 as i32,
+                    internal as i32,
                     w,
                     h,
                     0,
-                    glow::RGBA,
+                    channels,
                     glow::UNSIGNED_BYTE,
                     glow::PixelUnpackData::Slice(Some(&image.data)),
                 ),
             }
-            for (key, value) in [
-                (glow::TEXTURE_MIN_FILTER, filter),
-                (glow::TEXTURE_MAG_FILTER, filter),
-                (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
-                (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
-            ] {
-                gl.tex_parameter_i32(glow::TEXTURE_2D, key, value as i32);
-            }
+            sampling(gl, filter, wrap);
             names.push(name);
         }
+        // The GPU has them now; only their sizes are still wanted.
+        texture.images.iter_mut().for_each(|i| i.data = Vec::new());
         Ok(Uploaded { texture, names })
+    }
+}
+
+/// Sets how the bound texture is read.
+unsafe fn sampling(gl: &glow::Context, filter: u32, wrap: u32) {
+    for (key, value) in [
+        (glow::TEXTURE_MIN_FILTER, filter),
+        (glow::TEXTURE_MAG_FILTER, filter),
+        (glow::TEXTURE_WRAP_S, wrap),
+        (glow::TEXTURE_WRAP_T, wrap),
+    ] {
+        gl.tex_parameter_i32(glow::TEXTURE_2D, key, value as i32);
+    }
+}
+
+/// A compiler's log in one line: its first complaint.
+fn first_error(log: &str) -> String {
+    let mut lines = log.lines().filter(|l| !l.trim().is_empty());
+    let line = lines.find(|l| l.contains("error")).unwrap_or(log);
+    line.chars().take(200).collect()
+}
+
+/// What preparing the layers' effects needs, and shares between them.
+struct Effects<'a, 's> {
+    renderer: &'s Renderer,
+    package: &'a Package,
+    scene: &'s Scene,
+    limit: i32,
+    white: glow::Texture,
+    textures: HashMap<String, Uploaded>,
+    programs: HashMap<(&'s str, &'s str), glow::Program>,
+}
+
+impl<'s> Effects<'_, 's> {
+    /// The effects of `layer` that can be drawn. A picture is drawn without
+    /// the others; a layer of a plain color, or of what is under it, is not
+    /// drawn at all then, and is an error.
+    unsafe fn chain(
+        &mut self,
+        layer: &'s Layer,
+        picture: Option<&Uploaded>,
+        buffers: &mut Buffers,
+        skipped: &mut Vec<String>,
+    ) -> Result<Option<Chain>, Error> {
+        if layer.effects.is_empty() {
+            return Ok(None);
+        }
+        let side = |n: f32| (n.round() as i32).clamp(1, self.limit);
+        let size = match picture {
+            // A puppet's mesh reads the whole texture, padding included.
+            Some(Uploaded { texture, .. }) if layer.atlas => match texture.images.first() {
+                Some(image) => (image.width as i32, image.height as i32),
+                None => return Ok(None),
+            },
+            _ => (side(layer.size[0]), side(layer.size[1])),
+        };
+        let mut effects = Vec::new();
+        for effect in &layer.effects {
+            match self.effect(effect, size, buffers) {
+                Ok(passes) => effects.push(passes),
+                Err(why) if picture.is_none() => return Err(why),
+                Err(why) => {
+                    skipped.push(format!("{}: {}: {why}", layer.name, effect.name));
+                }
+            }
+        }
+        if effects.is_empty() {
+            return Ok(None);
+        }
+        self.reserve(buffers, size, 1)?;
+        Ok(Some(Chain { size, effects }))
+    }
+
+    /// Makes sure there are buffers of `size` up to `index`.
+    unsafe fn reserve(
+        &mut self,
+        buffers: &mut Buffers,
+        size: Size,
+        index: usize,
+    ) -> Result<(), Error> {
+        let of_size = buffers.entry(size).or_default();
+        while of_size.len() <= index {
+            of_size.push(self.renderer.target(size)?);
+        }
+        Ok(())
+    }
+
+    unsafe fn effect(
+        &mut self,
+        effect: &'s Effect,
+        size: Size,
+        buffers: &mut Buffers,
+    ) -> Result<Vec<ReadyPass>, Error> {
+        let sizes: Vec<Size> = effect
+            .scales
+            .iter()
+            .map(|&s| ((size.0 / s as i32).max(1), (size.1 / s as i32).max(1)))
+            .collect();
+        // An effect's own buffers come after the layer's two.
+        for (number, &of) in sizes.iter().enumerate() {
+            self.reserve(buffers, of, 2 + number)?;
+        }
+        let passes = effect.passes.iter();
+        passes.map(|pass| self.pass(pass, size, &sizes)).collect()
+    }
+
+    unsafe fn pass(
+        &mut self,
+        pass: &'s Pass,
+        size: Size,
+        sizes: &[Size],
+    ) -> Result<ReadyPass, Error> {
+        let gl = &self.renderer.gl;
+        let source = (pass.vertex.as_str(), pass.fragment.as_str());
+        let program = match self.programs.get(&source) {
+            Some(&program) => program,
+            None => {
+                let program = self
+                    .renderer
+                    .program(source.0, source.1, &EFFECT_ATTRIBUTES)?;
+                self.programs.insert(source, program);
+                program
+            }
+        };
+
+        let buffer = |number: usize| {
+            let of = sizes.get(number).copied();
+            of.map(|of| (of, 2 + number))
+                .ok_or_else(|| Error::Malformed("no such buffer".into()))
+        };
+        // The size a unit's texture takes, and that of the picture in it.
+        let mut resolutions = HashMap::new();
+        let whole = |(w, h): Size| [w as f32, h as f32, w as f32, h as f32];
+        let mut textures = Vec::new();
+        let mut absent = Vec::new();
+        for (&unit, slot) in &pass.textures {
+            let input = match slot {
+                Slot::Engine => {
+                    absent.push(unit);
+                    continue;
+                }
+                Slot::Previous => {
+                    resolutions.insert(unit, whole(size));
+                    Input::Previous
+                }
+                Slot::Buffer(number) => {
+                    let (of, index) = buffer(*number)?;
+                    resolutions.insert(unit, whole(of));
+                    Input::Buffer(of, index)
+                }
+                Slot::File(file) => {
+                    if !self.textures.contains_key(file) {
+                        let uploaded =
+                            self.renderer.upload(self.package, file, self.limit, true)?;
+                        self.textures.insert(file.clone(), uploaded);
+                    }
+                    let Some(Uploaded { texture, names }) = self.textures.get(file) else {
+                        return Err(graphics("a texture that is gone"));
+                    };
+                    let (Some(image), Some(&name)) = (texture.images.first(), names.first()) else {
+                        return Err(graphics("a texture without images"));
+                    };
+                    let resolution = [image.width, image.height, texture.width, texture.height];
+                    resolutions.insert(unit, resolution.map(|n| n as f32));
+                    Input::Texture(name)
+                }
+            };
+            textures.push((unit, input));
+        }
+
+        let mut settings = Vec::new();
+        let mut time = None;
+        for index in 0..gl.get_active_uniforms(program) {
+            let Some(uniform) = gl.get_active_uniform(program, index) else {
+                continue;
+            };
+            let Some(location) = gl.get_uniform_location(program, &uniform.name) else {
+                continue;
+            };
+            // Arrays are the sound spectrum, which is silent.
+            if uniform.size != 1 {
+                continue;
+            }
+            let name = uniform.name.as_str();
+            if name == "g_Time" {
+                time = Some(location);
+                continue;
+            }
+            let mut data = [0.0; 16];
+            let unit = name.strip_prefix("g_Texture").and_then(|n| n.parse().ok());
+            if let (glow::SAMPLER_2D, Some(unit)) = (uniform.utype, unit) {
+                data[0] = unit as f32;
+                if absent.contains(&unit) {
+                    return Err(Error::Unsupported("a picture of the engine's".into()));
+                }
+                // A unit must not keep what the pass before left in it.
+                if !pass.textures.contains_key(&unit) {
+                    textures.push((unit, Input::Texture(self.white)));
+                }
+            } else if let Some(value) = pass
+                .values
+                .get(name)
+                .cloned()
+                .or_else(|| self.builtin(name, size, &resolutions))
+            {
+                // One number for a vector is that number in all of it.
+                if let [only] = value[..] {
+                    data = [only; 16];
+                } else {
+                    let count = value.len().min(16);
+                    data[..count].copy_from_slice(&value[..count]);
+                }
+            } else {
+                // The matrices the engine would set; the square needs none.
+                let side = match uniform.utype {
+                    glow::FLOAT_MAT2 => 2,
+                    glow::FLOAT_MAT3 => 3,
+                    glow::FLOAT_MAT4 => 4,
+                    _ => 0,
+                };
+                (0..side).for_each(|i| data[i * side + i] = 1.0);
+            }
+            settings.push(Setting {
+                location,
+                kind: uniform.utype,
+                data,
+            });
+        }
+
+        Ok(ReadyPass {
+            program,
+            settings,
+            time,
+            textures,
+            target: pass.target.map(buffer).transpose()?,
+        })
+    }
+
+    /// The values of the uniforms that the engine sets itself.
+    fn builtin(
+        &self,
+        name: &str,
+        (w, h): Size,
+        resolutions: &HashMap<u32, [f32; 4]>,
+    ) -> Option<Vec<f32>> {
+        let (w, h) = (w as f32, h as f32);
+        let (width, height) = (self.scene.width as f32, self.scene.height as f32);
+        if let Some(texture) = name.strip_prefix("g_Texture") {
+            if let Some(unit) = texture.strip_suffix("Resolution") {
+                return Some(resolutions.get(&unit.parse().ok()?)?.to_vec());
+            }
+            // An animation's frame, turned and placed: the picture is whole.
+            return texture
+                .ends_with("Rotation")
+                .then(|| vec![1.0, 0.0, 0.0, 1.0]);
+        }
+        Some(match name {
+            "g_TexelSize" => vec![1.0 / w, 1.0 / h],
+            "g_TexelSizeHalf" => vec![0.5 / w, 0.5 / h],
+            "g_Screen" => vec![width, height, width / height],
+            // Nothing points at a wallpaper.
+            "g_PointerPosition" | "g_ParallaxPosition" => vec![0.5, 0.5],
+            "g_Color4" | "g_Color" | "g_Alpha" | "g_UserAlpha" | "g_Brightness" => vec![1.0],
+            _ => return None,
+        })
+    }
+}
+
+unsafe fn set(gl: &glow::Context, setting: &Setting) {
+    let Setting {
+        location,
+        kind,
+        data: d,
+    } = setting;
+    let at = Some(location);
+    match *kind {
+        glow::FLOAT => gl.uniform_1_f32(at, d[0]),
+        glow::FLOAT_VEC2 => gl.uniform_2_f32(at, d[0], d[1]),
+        glow::FLOAT_VEC3 => gl.uniform_3_f32(at, d[0], d[1], d[2]),
+        glow::FLOAT_VEC4 => gl.uniform_4_f32(at, d[0], d[1], d[2], d[3]),
+        glow::INT | glow::BOOL | glow::SAMPLER_2D => gl.uniform_1_i32(at, d[0] as i32),
+        glow::FLOAT_MAT2 => gl.uniform_matrix_2_f32_slice(at, false, &d[..4]),
+        glow::FLOAT_MAT3 => gl.uniform_matrix_3_f32_slice(at, false, &d[..9]),
+        glow::FLOAT_MAT4 => gl.uniform_matrix_4_f32_slice(at, false, d),
+        _ => {}
     }
 }
 
 impl Stage<'_> {
     /// Whether the picture changes with time.
     pub fn animated(&self) -> bool {
+        let mut chains = self.layers.iter().filter_map(|l| l.chain.as_ref());
         self.textures.values().any(|t| t.texture.frames.len() > 1)
+            || chains.any(|c| c.effects.iter().flatten().any(|p| p.time.is_some()))
     }
 
     /// Whether any layer of the scene can be drawn.
     pub fn draws_something(&self) -> bool {
-        let mut layers = self.scene.layers.iter();
-        layers.any(|l| {
-            l.texture
-                .as_ref()
-                .is_none_or(|file| self.textures.contains_key(file.as_str()))
-        })
+        !self.layers.is_empty()
     }
 
-    /// Draws into the bound framebuffer, which has the canvas's size. With
-    /// `flip` the top row of the picture is GL's first one, as in a dmabuf.
-    pub fn paint(&self, seconds: f32, flip: bool) -> Result<(), Error> {
+    /// Draws into `target`, which has the canvas's size. With `flip` the top
+    /// row of the picture is GL's first one, as in a dmabuf.
+    pub fn paint(&self, target: glow::Framebuffer, seconds: f32, flip: bool) -> Result<(), Error> {
+        self.compose(seconds)?;
+        let (gl, width, height) = (self.gl, self.scene.width as i32, self.scene.height as i32);
+        let (first, last) = if flip { (height, 0) } else { (0, height) };
+        // SAFETY: the context is current, and both framebuffers are live.
+        unsafe {
+            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(self.canvas.framebuffer));
+            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(target));
+            gl.blit_framebuffer(
+                0,
+                0,
+                width,
+                height,
+                0,
+                first,
+                width,
+                last,
+                glow::COLOR_BUFFER_BIT,
+                glow::NEAREST,
+            );
+        }
+        self.check()
+    }
+
+    fn check(&self) -> Result<(), Error> {
+        // SAFETY: the context is current.
+        match unsafe { self.gl.get_error() } {
+            glow::NO_ERROR => Ok(()),
+            error => Err(graphics(format!("OpenGL error {error:#x}"))),
+        }
+    }
+
+    /// Draws the canvas, bottom row first.
+    fn compose(&self, seconds: f32) -> Result<(), Error> {
         // SAFETY: the context is current, and the buffers passed are slices
         // of the lengths given.
-        unsafe { self.paint_unsafe(seconds, if flip { -1.0 } else { 1.0 }) }
+        unsafe { self.compose_unsafe(seconds) }
+        self.check()
     }
 
-    unsafe fn paint_unsafe(&self, seconds: f32, up: f32) -> Result<(), Error> {
+    unsafe fn compose_unsafe(&self, seconds: f32) {
         let (gl, scene) = (self.gl, self.scene);
-        gl.use_program(Some(self.program));
-        gl.viewport(0, 0, scene.width as i32, scene.height as i32);
+        let canvas_size = (scene.width as i32, scene.height as i32);
+        self.into(self.canvas, canvas_size);
         let [r, g, b] = scene.clear;
         gl.clear_color(r, g, b, 1.0);
         gl.clear(glow::COLOR_BUFFER_BIT);
 
-        for layer in &scene.layers {
-            let mut uv = [0.0, 0.0, 1.0, 1.0];
-            let name = match &layer.texture {
-                None => self.white,
-                Some(file) => {
-                    let Some(Uploaded { texture, names }) = self.textures.get(file.as_str()) else {
-                        continue;
-                    };
-                    let (image, rect) = region_of(texture, seconds);
-                    if !layer.atlas {
-                        uv = rect;
-                    }
-                    names[image]
-                }
+        for ready in &self.layers {
+            let Some(layer) = scene.layers.get(ready.layer) else {
+                continue;
             };
-            gl.bind_texture(glow::TEXTURE_2D, Some(name));
+            let (mut name, mut region) = (self.white, WHOLE);
+            let file = layer.texture.as_deref();
+            if let Some(Uploaded { texture, names }) = file.and_then(|f| self.textures.get(f)) {
+                let (image, rect) = region_of(texture, seconds);
+                if !layer.atlas {
+                    region = rect;
+                }
+                name = names[image];
+            }
+
+            // Canvas pixels to clip space.
+            let [a, b, c, d, x, y] = layer.transform;
+            let (sx, sy) = (2.0 / scene.width as f32, 2.0 / scene.height as f32);
+            #[rustfmt::skip]
+            let place = [
+                a * sx, b * sy, 0.0,
+                c * sx, d * sy, 0.0,
+                x * sx - 1.0, y * sy - 1.0, 1.0,
+            ];
+            let mut color = layer.color;
+            if let Some(chain) = &ready.chain {
+                (name, color) = self.run(layer, chain, name, region, seconds);
+                region = WHOLE;
+                self.into(self.canvas, canvas_size);
+            }
 
             match layer.blend {
                 Blend::Normal => gl.disable(glow::BLEND),
@@ -400,35 +874,139 @@ impl Stage<'_> {
                     gl.blend_func_separate(glow::SRC_ALPHA, under, glow::ONE, under);
                 }
             }
-            // Canvas pixels to clip space.
-            let [a, b, c, d, x, y] = layer.transform;
-            let (sx, sy) = (2.0 / scene.width as f32, 2.0 / scene.height as f32);
-            #[rustfmt::skip]
-            let matrix = [
-                a * sx, b * sy * up, 0.0,
-                c * sx, d * sy * up, 0.0,
-                x * sx - 1.0, (y * sy - 1.0) * up, 1.0,
-            ];
-            gl.uniform_matrix_3_f32_slice(self.place.as_ref(), false, &matrix);
-            gl.uniform_4_f32_slice(self.region.as_ref(), &uv);
-            gl.uniform_4_f32_slice(self.color.as_ref(), &layer.color);
-            let points = layer.mesh.vertices.as_flattened();
-            let points: Vec<u8> = points.iter().flat_map(|n| n.to_ne_bytes()).collect();
-            gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &points, glow::STREAM_DRAW);
-            let indices = layer.mesh.indices.iter();
-            let indices: Vec<u8> = indices.flat_map(|i| i.to_ne_bytes()).collect();
-            gl.buffer_data_u8_slice(glow::ELEMENT_ARRAY_BUFFER, &indices, glow::STREAM_DRAW);
-            gl.draw_elements(
-                glow::TRIANGLES,
-                layer.mesh.indices.len() as i32,
-                glow::UNSIGNED_SHORT,
-                0,
-            );
+            self.draw_mesh(&layer.mesh, name, &place, region, color);
         }
-        match gl.get_error() {
-            glow::NO_ERROR => Ok(()),
-            error => Err(graphics(format!("OpenGL error {error:#x}"))),
+    }
+
+    unsafe fn into(&self, target: Target, (width, height): Size) {
+        self.gl
+            .bind_framebuffer(glow::FRAMEBUFFER, Some(target.framebuffer));
+        self.gl.viewport(0, 0, width, height);
+    }
+
+    unsafe fn draw_mesh(
+        &self,
+        mesh: &Mesh,
+        texture: glow::Texture,
+        place: &[f32; 9],
+        region: [f32; 4],
+        color: [f32; 4],
+    ) {
+        let gl = self.gl;
+        gl.use_program(Some(self.program));
+        gl.bind_vertex_array(Some(self.mesh));
+        // Which buffer is filled is not part of the vertex array.
+        gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.points));
+        gl.active_texture(glow::TEXTURE0);
+        gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+        gl.uniform_matrix_3_f32_slice(self.place.as_ref(), false, place);
+        gl.uniform_4_f32_slice(self.region.as_ref(), &region);
+        gl.uniform_4_f32_slice(self.color.as_ref(), &color);
+        let points = mesh.vertices.as_flattened();
+        let points: Vec<u8> = points.iter().flat_map(|n| n.to_ne_bytes()).collect();
+        gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &points, glow::STREAM_DRAW);
+        let indices = mesh.indices.iter();
+        let indices: Vec<u8> = indices.flat_map(|i| i.to_ne_bytes()).collect();
+        gl.buffer_data_u8_slice(glow::ELEMENT_ARRAY_BUFFER, &indices, glow::STREAM_DRAW);
+        gl.draw_elements(
+            glow::TRIANGLES,
+            mesh.indices.len() as i32,
+            glow::UNSIGNED_SHORT,
+            0,
+        );
+    }
+
+    /// Takes a layer through its effects: the texture that holds the result,
+    /// and what to multiply it by.
+    unsafe fn run(
+        &self,
+        layer: &Layer,
+        chain: &Chain,
+        picture: glow::Texture,
+        region: [f32; 4],
+        seconds: f32,
+    ) -> (glow::Texture, [f32; 4]) {
+        let gl = self.gl;
+        let size = chain.size;
+        // Reserved when the chain was made.
+        let target = |size: Size, index: usize| self.buffers[&size][index];
+        gl.disable(glow::BLEND);
+        self.into(target(size, 0), size);
+        gl.clear_color(0.0, 0.0, 0.0, 0.0);
+        gl.clear(glow::COLOR_BUFFER_BIT);
+
+        // A picture is tinted when it is put on the canvas; a plain color has
+        // to be there for the effects.
+        let [r, g, b, alpha] = layer.color;
+        let after = if layer.texture.is_some() {
+            layer.color
+        } else {
+            [1.0, 1.0, 1.0, alpha]
+        };
+        if layer.backdrop {
+            let under = backdrop(&layer.mesh, layer.transform, self.scene);
+            self.draw_mesh(&under, self.canvas.texture, &UNPLACED, WHOLE, WHITE);
+        } else {
+            let color = if layer.texture.is_some() {
+                WHITE
+            } else {
+                [r, g, b, 1.0]
+            };
+            let square = Mesh {
+                vertices: vec![
+                    [-1.0, -1.0, 0.0, 0.0],
+                    [1.0, -1.0, 1.0, 0.0],
+                    [-1.0, 1.0, 0.0, 1.0],
+                    [1.0, 1.0, 1.0, 1.0],
+                ],
+                indices: vec![0, 1, 2, 2, 1, 3],
+            };
+            self.draw_mesh(&square, picture, &UNPLACED, region, color);
         }
+
+        let mut current = 0;
+        for effect in &chain.effects {
+            let input = current;
+            for pass in effect {
+                let (of, index) = pass.target.unwrap_or((size, 1 - current));
+                self.into(target(of, index), of);
+                gl.use_program(Some(pass.program));
+                pass.settings.iter().for_each(|s| set(gl, s));
+                gl.uniform_1_f32(pass.time.as_ref(), seconds);
+                for (unit, texture) in &pass.textures {
+                    gl.active_texture(glow::TEXTURE0 + unit);
+                    let name = match texture {
+                        Input::Previous => target(size, input).texture,
+                        Input::Buffer(of, index) => target(*of, *index).texture,
+                        Input::Texture(name) => *name,
+                    };
+                    gl.bind_texture(glow::TEXTURE_2D, Some(name));
+                }
+                gl.bind_vertex_array(Some(self.square));
+                gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
+                if pass.target.is_none() {
+                    current = 1 - current;
+                }
+            }
+        }
+        (target(size, current).texture, after)
+    }
+}
+
+/// `mesh` as it fills a buffer, reading the canvas where the layer covers it.
+fn backdrop(mesh: &Mesh, [a, b, c, d, x, y]: Affine, scene: &Scene) -> Mesh {
+    let (width, height) = (scene.width as f32, scene.height as f32);
+    let vertices = mesh.vertices.iter().map(|&[px, py, u, v]| {
+        [
+            u * 2.0 - 1.0,
+            v * 2.0 - 1.0,
+            (a * px + c * py + x) / width,
+            (b * px + d * py + y) / height,
+        ]
+    });
+    Mesh {
+        vertices: vertices.collect(),
+        indices: mesh.indices.clone(),
     }
 }
 

@@ -58,6 +58,8 @@ pub struct Texture {
     pub width: u32,
     pub height: u32,
     pub nearest: bool,
+    /// Whether reading past an edge repeats the edge, not the picture.
+    pub clamp: bool,
     pub images: Vec<Image>,
     /// Empty unless the texture is animated.
     pub frames: Vec<Frame>,
@@ -157,6 +159,7 @@ pub fn parse(data: &[u8]) -> Result<Texture, Error> {
         width,
         height,
         nearest: flags & 1 != 0,
+        clamp: flags & 2 != 0,
         images,
         frames,
     })

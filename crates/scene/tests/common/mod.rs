@@ -59,3 +59,15 @@ pub fn texture(
     }
     out
 }
+
+/// A texture of one channel, a byte a pixel.
+#[allow(dead_code)] // veil's own tests make no masks.
+pub fn one_channel(width: u32, height: u32, pixels: &[u8]) -> Vec<u8> {
+    let mut out = b"TEXV0005\0TEXI0001\0".to_vec();
+    u32s(&mut out, &[9, 2, width, height, width, height, 0]);
+    out.extend_from_slice(b"TEXB0003\0");
+    let len = pixels.len() as u32;
+    u32s(&mut out, &[1, u32::MAX, 1, width, height, 0, len, len]);
+    out.extend_from_slice(pixels);
+    out
+}

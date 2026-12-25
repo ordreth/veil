@@ -3,8 +3,10 @@
 
 mod common;
 
-use common::{package, texture, u32s};
-use veil_scene::{mdl, pkg::Package, render::Renderer, scene, tex, Error};
+use common::{one_channel, package, texture, u32s};
+use veil_scene::effect::Slot;
+use veil_scene::pkg::{find_assets, Package};
+use veil_scene::{mdl, render::Renderer, scene, tex, Error};
 
 const SCENE: &str = r#"{
   "general": {"clearcolor": "0 0 0", "orthogonalprojection": {"width": 4, "height": 4}},
@@ -119,4 +121,164 @@ fn draws_the_current_frame_of_a_layer() {
         assert_eq!(drawn[..4], color);
         assert_eq!(drawn[drawn.len() - 4..], [0, 0, 0, 255]);
     }
+}
+
+/// A red layer under an effect of two passes: the first halves the red into a
+/// buffer of half the size, the second adds to it what the scene says, where
+/// the mask lets it. The header is one of the assets'.
+fn effected(dir: &std::path::Path, extra: &str) -> Package {
+    std::fs::create_dir_all(dir.join("shaders")).expect("the assets");
+    std::fs::write(dir.join("shaders/common.h"), "#define HALF 0.5\n").expect("a header");
+    let scene = r#"{
+      "general": {"clearcolor": "0 0 0", "orthogonalprojection": {"width": 4, "height": 4}},
+      "objects": [{"id": 1, "name": "a", "image": "models/a.json",
+        "origin": "2 2 0", "size": "4 4", "effects": [
+          {"file": "effects/half/effect.json", "passes": [{}, {
+            "constantshadervalues": {"add": "0 0 1"}, "textures": [null, "mask"]}]},
+          {"file": "effects/half/effect.json", "visible": {"value": false}}
+        ]}]
+    }"#;
+    let vertex = "attribute vec3 a_Position; attribute vec2 a_TexCoord;\n\
+        varying vec2 uv; uniform mat4 g_ModelViewProjectionMatrix;\n\
+        void main() { uv = a_TexCoord;\n\
+        gl_Position = mul(vec4(a_Position, 1), g_ModelViewProjectionMatrix); }";
+    let halve = "#include \"common.h\"\nvarying vec2 uv;\n\
+        uniform sampler2D g_Texture0; // {}\n\
+        void main() { gl_FragColor = texSample2D(g_Texture0, uv) * vec4(HALF, 1, 1, 1); }";
+    let add = format!(
+        "varying vec2 uv;\n\
+        uniform float g_Time;\n\
+        uniform sampler2D g_Texture0; // {{}}\n\
+        uniform sampler2D g_Texture1; // {{\"combo\":\"MASK\"}}\n\
+        uniform vec3 g_Add; // {{\"material\":\"add\",\"default\":\"0 1 0\"}}\n\
+        void main() {{ vec4 sample = texSample2D(g_Texture0, uv);\n\
+        #if MASK\n sample.rgb += g_Add * texSample2D(g_Texture1, uv).r;\n#endif\n\
+        gl_FragColor = sample; {extra} }}"
+    );
+    let effect = r#"{"fbos": [{"name": "_rt_half", "scale": 2}], "passes": [
+      {"material": "materials/halve.json", "target": "_rt_half"},
+      {"material": "materials/add.json", "bind": [{"name": "_rt_half", "index": 0}]}]}"#;
+    let shaded = |name: &str| format!(r#"{{"passes": [{{"shader": "{name}"}}]}}"#);
+    // The mask's left half is on.
+    let red = texture(1, 1, false, &[255, 0, 0, 255], &[]);
+    let mask = one_channel(2, 1, &[255, 0]);
+    Package::parse(package(&[
+        ("scene.json", scene.as_bytes()),
+        ("models/a.json", MODEL.as_bytes()),
+        ("materials/a.json", MATERIAL.as_bytes()),
+        ("materials/a.tex", &red),
+        ("materials/mask.tex", &mask),
+        ("effects/half/effect.json", effect.as_bytes()),
+        ("materials/halve.json", shaded("halve").as_bytes()),
+        ("materials/add.json", shaded("add").as_bytes()),
+        ("shaders/halve.vert", vertex.as_bytes()),
+        ("shaders/halve.frag", halve.as_bytes()),
+        ("shaders/add.vert", vertex.as_bytes()),
+        ("shaders/add.frag", add.as_bytes()),
+    ]))
+    .expect("a package")
+    .with_assets(Some(dir.into()))
+}
+
+fn scratch(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("veil-scene-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a directory");
+    dir
+}
+
+#[test]
+fn effects_are_read_with_what_the_scene_sets() {
+    let dir = scratch("effects");
+    let loaded = scene::load(&effected(&dir, "")).expect("a scene");
+    assert!(loaded.skipped.is_empty(), "{:?}", loaded.skipped);
+    let effects = &loaded.layers[0].effects;
+    assert_eq!(effects.len(), 1, "the hidden one is left out");
+    assert_eq!(effects[0].scales, [2]);
+    let [halve, add] = &effects[0].passes[..] else {
+        panic!("two passes");
+    };
+    assert_eq!((halve.target, add.target), (Some(0), None));
+    assert_eq!(add.textures[&0], Slot::Buffer(0));
+    assert_eq!(add.textures[&1], Slot::File("materials/mask.tex".into()));
+    assert_eq!(add.values["g_Add"], [0.0, 0.0, 1.0]);
+    assert!(add.fragment.contains("#define MASK 1\n"));
+    std::fs::remove_dir_all(dir).expect("cleared");
+}
+
+#[test]
+fn an_effect_without_its_header_is_left_out_and_said() {
+    let dir = scratch("headerless");
+    let loaded = scene::load(&effected(&dir, "").with_assets(None)).expect("a scene");
+    assert!(loaded.layers[0].effects.is_empty());
+    assert!(
+        loaded.skipped[0].starts_with("a: half: unsupported: common.h is missing"),
+        "{:?}",
+        loaded.skipped
+    );
+    std::fs::remove_dir_all(dir).expect("cleared");
+}
+
+#[test]
+fn names_do_not_lead_out_of_the_assets() {
+    let dir = scratch("assets");
+    std::fs::create_dir_all(dir.join("in")).expect("a directory");
+    std::fs::write(dir.join("secret"), "x").expect("a file");
+    let package = sample(SCENE, &[]).with_assets(Some(dir.join("in")));
+    let absolute = dir.join("secret").display().to_string();
+    assert!(package.read("../secret").is_none());
+    assert!(package.read(&absolute).is_none());
+    std::fs::remove_dir_all(dir).expect("cleared");
+}
+
+#[test]
+fn assets_are_found_in_the_steam_library_of_the_scene() {
+    if std::env::var_os("VEIL_WE_ASSETS").is_some() {
+        return;
+    }
+    let dir = scratch("library");
+    let content = dir.join("steamapps/workshop/content/431960/1");
+    let assets = dir.join("steamapps/common/wallpaper_engine/assets");
+    std::fs::create_dir_all(&content).expect("a scene's directory");
+    std::fs::create_dir_all(&assets).expect("the assets");
+    std::fs::write(content.join("scene.pkg"), "").expect("a scene");
+    let found = find_assets(&content.join("scene.pkg")).expect("assets");
+    assert_eq!(found, assets.canonicalize().expect("a path"));
+    std::fs::remove_dir_all(dir).expect("cleared");
+}
+
+#[test]
+#[ignore = "needs EGL: nix shell nixpkgs#libglvnd, then LD_LIBRARY_PATH=<it>/lib cargo test -p veil-scene -- --ignored"]
+fn draws_a_layer_through_its_effects() {
+    let dir = scratch("drawn");
+    let renderer = Renderer::new().expect("a renderer");
+    // Red halved, then blue added on the left only; the pass that reads the
+    // time makes the picture one that moves.
+    for animated in [false, true] {
+        let extra = if animated {
+            "gl_FragColor.g += g_Time * 0.001;"
+        } else {
+            ""
+        };
+        let package = effected(&dir, extra);
+        let loaded = scene::load(&package).expect("a scene");
+        let mut skipped = Vec::new();
+        let drawn = renderer
+            .draw(&package, &loaded, 0.0, &mut skipped)
+            .expect("a frame");
+        assert!(skipped.is_empty(), "{skipped:?}");
+        let stage = renderer.prepare(&package, &loaded, &mut skipped);
+        assert_eq!(stage.expect("a stage").animated(), animated);
+        let pixel = |x: usize| <[u8; 4]>::try_from(&drawn[x * 4..][..4]).expect("a pixel");
+        assert!(
+            pixel(0)[0].abs_diff(128) <= 1 && pixel(0)[2] == 255,
+            "{:?}",
+            pixel(0)
+        );
+        assert!(
+            pixel(3)[0].abs_diff(128) <= 1 && pixel(3)[2] == 0,
+            "{:?}",
+            pixel(3)
+        );
+    }
+    std::fs::remove_dir_all(dir).expect("cleared");
 }

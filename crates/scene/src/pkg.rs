@@ -1,14 +1,17 @@
 //! `scene.pkg`: a version string, a table of (name, offset, length), then the
 //! files. Layout as in RePKG (MIT).
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::Range;
+use std::path::{Component, Path, PathBuf};
 
 use crate::{malformed, Error, Reader};
 
 pub struct Package {
     data: Vec<u8>,
     files: HashMap<String, Range<usize>>,
+    assets: Option<PathBuf>,
 }
 
 impl Package {
@@ -32,13 +35,56 @@ impl Package {
                 _ => return Err(malformed(format!("{name} is outside the package"))),
             };
         }
-        Ok(Self { data, files })
+        Ok(Self {
+            data,
+            files,
+            assets: None,
+        })
     }
 
-    /// Names are keys of the package only, never paths on disk.
-    pub fn get(&self, name: &str) -> Option<&[u8]> {
-        self.files.get(name).map(|range| &self.data[range.clone()])
+    /// Looks for what the package does not have in `assets`, Wallpaper
+    /// Engine's own directory of that name.
+    pub fn with_assets(mut self, assets: Option<PathBuf>) -> Self {
+        self.assets = assets;
+        self
     }
+
+    /// The file `name` of the package, or else of the assets.
+    pub fn read(&self, name: &str) -> Option<Cow<'_, [u8]>> {
+        if let Some(range) = self.files.get(name) {
+            return Some(Cow::Borrowed(&self.data[range.clone()]));
+        }
+        // The name is from a downloaded file: it stays inside the assets.
+        let inside = Path::new(name)
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)));
+        if !inside {
+            return None;
+        }
+        let file = self.assets.as_ref()?.join(name);
+        std::fs::read(file).ok().map(Cow::Owned)
+    }
+}
+
+/// Wallpaper Engine's `assets`: the directory in `VEIL_WE_ASSETS`, or the one
+/// of the Steam library `scene` is in, or of the user's own Steam.
+pub fn find_assets(scene: &Path) -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("VEIL_WE_ASSETS") {
+        return Some(dir.into());
+    }
+    let scene = scene.canonicalize().ok();
+    let library = scene
+        .iter()
+        .flat_map(|s| s.ancestors())
+        .find(|dir| dir.file_name().is_some_and(|n| n == "steamapps"));
+    let own =
+        std::env::var_os("HOME").map(|home| Path::new(&home).join(".local/share/Steam/steamapps"));
+    library
+        .map(Path::to_path_buf)
+        .into_iter()
+        .chain(own)
+        .map(|steamapps| steamapps.join("common/wallpaper_engine/assets"))
+        .find(|assets| assets.is_dir())
 }
 
 fn string(r: &mut Reader<'_>) -> Result<String, Error> {

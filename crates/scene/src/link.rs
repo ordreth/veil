@@ -28,7 +28,7 @@ use rustix::net::{
     SendAncillaryMessage, SendFlags,
 };
 
-use crate::pkg::Package;
+use crate::pkg::{find_assets, Package};
 use crate::render::{graphics, Renderer};
 use crate::{malformed, scene, Error};
 
@@ -245,7 +245,7 @@ fn draw_for(socket: &mut UnixStream, node: &Path, path: &Path) -> Result<(), Err
         .map(|m| u64::from_le_bytes(*m))
         .collect();
 
-    let package = Package::parse(std::fs::read(path)?)?;
+    let package = Package::parse(std::fs::read(path)?)?.with_assets(find_assets(path));
     let scene = scene::load(&package)?;
     let file = std::fs::File::options().read(true).write(true).open(node)?;
     let device = Device::new(file)?;
@@ -257,6 +257,8 @@ fn draw_for(socket: &mut UnixStream, node: &Path, path: &Path) -> Result<(), Err
     }?;
     let mut skipped = scene.skipped.clone();
     let stage = renderer.prepare(&package, &scene, &mut skipped)?;
+    // Everything it holds is on the GPU.
+    drop(package);
     for why in &skipped {
         eprintln!("scene renderer: left out: {why}");
     }
@@ -293,13 +295,10 @@ fn draw_for(socket: &mut UnixStream, node: &Path, path: &Path) -> Result<(), Err
         let target = targets
             .get(usize::from(index))
             .ok_or_else(|| malformed("no such buffer"))?;
-        let gl = &renderer.gl;
-        // SAFETY: the context is current.
-        unsafe { gl.bind_framebuffer(glow::FRAMEBUFFER, Some(target.framebuffer)) };
-        stage.paint(f32::from_le_bytes(seconds), true)?;
+        stage.paint(target.framebuffer, f32::from_le_bytes(seconds), true)?;
         // The compositor reads the buffer next: the drawing must be over.
         // SAFETY: the context is current.
-        unsafe { gl.finish() };
+        unsafe { renderer.gl.finish() };
         socket.write_all(&[index])?;
         if !animated {
             break;

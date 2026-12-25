@@ -232,6 +232,10 @@ impl Job {
             self.node.clone().into(),
             self.path.clone().into(),
         ]);
+        // NVIDIA's driver otherwise spins on a core while a frame is drawn.
+        if std::env::var_os("__GL_YIELD").is_none() {
+            command.env("__GL_YIELD", "USLEEP");
+        }
         let mut host = Host::start(command, &self.modifiers, |socket| {
             // Dropped at once, and with it the connection, if stopped already.
             let link = Stop(socket);

@@ -1,12 +1,14 @@
 //! Wallpaper Engine 2D scenes: the file formats, what a scene draws, and a
 //! renderer for it. Every input is a downloaded file and is not trusted.
 
+pub mod effect;
 #[cfg(feature = "screen")]
 pub mod link;
 pub mod mdl;
 pub mod pkg;
 pub mod render;
 pub mod scene;
+mod shader;
 pub mod tex;
 
 #[derive(Debug, thiserror::Error)]

@@ -1,12 +1,12 @@
-//! `scene.json`: which pictures are drawn where. Effects, particles, puppets'
-//! bones, text, scripts and timelines are not read yet; the layers that this
-//! leaves out are listed in [`Scene::skipped`]. Effects on a picture that is
-//! drawn are passed over in silence.
+//! `scene.json`: which pictures are drawn where, under which effects.
+//! Particles, puppets' bones, text, scripts and timelines are not read yet;
+//! what this leaves out is listed in [`Scene::skipped`].
 
 use std::collections::HashMap;
 
 use serde_json::Value;
 
+use crate::effect::{self, Effect};
 use crate::pkg::Package;
 use crate::{malformed, mdl, Error};
 
@@ -57,6 +57,12 @@ pub struct Layer {
     /// A file of the package; `None` is a plain color.
     pub texture: Option<String>,
     pub blend: Blend,
+    /// The layer's pixels, for its effects; a puppet's are its texture's.
+    pub size: [f32; 2],
+    /// What the layer shows is what is under it, for its effects to change.
+    pub backdrop: bool,
+    /// Applied in this order.
+    pub effects: Vec<Effect>,
 }
 
 #[derive(Debug)]
@@ -96,7 +102,7 @@ pub fn load(package: &Package) -> Result<Scene, Error> {
     let mut skipped = Vec::new();
     for object in objects {
         let name = object["name"].as_str().unwrap_or("unnamed");
-        match layer(package, object, &by_id) {
+        match layer(package, object, &by_id, [width, height], &mut skipped) {
             Ok(Some(layer)) => layers.push(layer),
             Ok(None) => {}
             Err(why) => skipped.push(format!("{name}: {why}")),
@@ -116,6 +122,8 @@ fn layer(
     package: &Package,
     object: &Value,
     by_id: &HashMap<i64, &Value>,
+    canvas: [u32; 2],
+    skipped: &mut Vec<String>,
 ) -> Result<Option<Layer>, Error> {
     let unsupported = |what: &str| Err(Error::Unsupported(what.into()));
     let Some(chain) = ancestry(object, by_id)? else {
@@ -135,14 +143,24 @@ fn layer(
     if value(&object["colorBlendMode"]).as_i64().unwrap_or(0) != 0 {
         return unsupported("color blend mode");
     }
-    let has_effects = object["effects"].as_array().is_some_and(|e| !e.is_empty());
+    let name = object["name"].as_str().unwrap_or("unnamed");
+    let asked: Vec<&Value> = object["effects"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|e| value(&e["visible"]).as_bool() != Some(false))
+        .collect();
 
     // The engine's own models, which are not in the package.
+    let fullscreen = model == "models/util/fullscreenlayer.json";
+    let backdrop = fullscreen || model == "models/util/composelayer.json";
+    if backdrop && asked.is_empty() {
+        return Ok(None);
+    }
     let (info, material) = match model {
-        "models/util/composelayer.json" | "models/util/fullscreenlayer.json" => {
-            return unsupported("a layer of effects only")
-        }
-        "models/util/solidlayer.json" => (Value::Null, None),
+        "models/util/composelayer.json"
+        | "models/util/fullscreenlayer.json"
+        | "models/util/solidlayer.json" => (Value::Null, None),
         _ => {
             let info = json(package, model)?;
             let material = info["material"]
@@ -159,25 +177,34 @@ fn layer(
 
     let mut texture = None;
     let mut blend = Blend::Translucent;
-    match &material {
-        // Without its effects a plain color layer is often an opaque sheet.
-        None if has_effects => return unsupported("a plain layer drawn by effects"),
-        None => {}
-        Some(material) => {
-            let pass = &material["passes"][0];
-            let name = pass["textures"][0]
-                .as_str()
-                .ok_or_else(|| malformed("a material without a texture"))?;
-            let file = format!("materials/{name}.tex");
-            if package.get(&file).is_none() {
-                return unsupported(&format!("{name} is not in the package"));
+    if let Some(material) = &material {
+        let pass = &material["passes"][0];
+        let name = pass["textures"][0]
+            .as_str()
+            .ok_or_else(|| malformed("a material without a texture"))?;
+        let file = format!("materials/{name}.tex");
+        if package.read(&file).is_none() {
+            return unsupported(&format!("{name} is not in the package"));
+        }
+        texture = Some(file);
+        blend = match pass["blending"].as_str() {
+            Some("additive") => Blend::Additive,
+            Some("normal") => Blend::Normal,
+            _ => Blend::Translucent,
+        };
+    }
+
+    let mut effects = Vec::new();
+    for instance in asked {
+        match effect::load(package, instance) {
+            Ok(effect) => effects.push(effect),
+            // Without its effects a plain layer is often an opaque sheet.
+            Err(why) if texture.is_none() => return Err(why),
+            Err(why) => {
+                let file = instance["file"].as_str().unwrap_or("an effect");
+                let effect = file.rsplit('/').nth(1).unwrap_or(file);
+                skipped.push(format!("{name}: {effect}: {why}"));
             }
-            texture = Some(file);
-            blend = match pass["blending"].as_str() {
-                Some("additive") => Blend::Additive,
-                Some("normal") => Blend::Normal,
-                _ => Blend::Translucent,
-            };
         }
     }
 
@@ -187,15 +214,18 @@ fn layer(
             Some([side("width")?, side("height")?])
         })
         .ok_or_else(|| Error::Unsupported("a layer of no stated size".into()));
+    let canvas = [canvas[0] as f32, canvas[1] as f32];
+    let size = if fullscreen { Ok(canvas) } else { size };
 
     let puppet = info["puppet"].as_str();
     let mesh = match puppet {
         Some(file) => {
             let bytes = package
-                .get(file)
+                .read(file)
                 .ok_or_else(|| malformed(format!("{file} is not in the package")))?;
-            mdl::parse(bytes)?
+            mdl::parse(&bytes)?
         }
+        None if fullscreen => Mesh::rectangle(canvas, [canvas[0] / 2.0, canvas[1] / 2.0]),
         None => {
             // Alignment says which point of the layer sits on its origin.
             let alignment = object["alignment"].as_str().unwrap_or("center");
@@ -208,7 +238,9 @@ fn layer(
                     0.0
                 }
             };
-            let size = size?;
+            let size = *size
+                .as_ref()
+                .map_err(|e| Error::Unsupported(e.to_string()))?;
             let offset = [
                 shift("left", "right") * size[0],
                 shift("bottom", "top") * size[1],
@@ -216,11 +248,14 @@ fn layer(
             Mesh::rectangle(size, offset)
         }
     };
-    let transform = chain
-        .iter()
-        .fold([1.0, 0.0, 0.0, 1.0, 0.0, 0.0], |inner, o| {
-            compose(placement(o), inner)
-        });
+    const UNMOVED: Affine = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+    let transform = if fullscreen {
+        UNMOVED
+    } else {
+        chain
+            .iter()
+            .fold(UNMOVED, |inner, o| compose(placement(o), inner))
+    };
 
     let mut color = [1.0; 4];
     let tint = vector::<3>(value(&object["color"])).unwrap_or([1.0; 3]);
@@ -231,13 +266,16 @@ fn layer(
     color[3] = number(&object["alpha"]).unwrap_or(1.0);
 
     Ok(Some(Layer {
-        name: object["name"].as_str().unwrap_or("unnamed").into(),
+        name: name.into(),
         transform,
         mesh,
         atlas: puppet.is_some(),
         color,
         texture,
         blend,
+        size: size.unwrap_or(canvas),
+        backdrop,
+        effects,
     }))
 }
 
@@ -293,7 +331,7 @@ fn compose(outer: Affine, inner: Affine) -> Affine {
 
 /// A setting tied to a user property, a script or a timeline is an object that
 /// holds its resting value.
-fn value(setting: &Value) -> &Value {
+pub(crate) fn value(setting: &Value) -> &Value {
     setting.get("value").unwrap_or(setting)
 }
 
@@ -311,10 +349,10 @@ fn vector<const N: usize>(setting: &Value) -> Option<[f32; N]> {
     Some(out)
 }
 
-fn json(package: &Package, name: &str) -> Result<Value, Error> {
+pub(crate) fn json(package: &Package, name: &str) -> Result<Value, Error> {
     let bytes = package
-        .get(name)
+        .read(name)
         .ok_or_else(|| malformed(format!("{name} is not in the package")))?;
-    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
     serde_json::from_slice(bytes).map_err(|e| malformed(format!("{name}: {e}")))
 }
