@@ -4,6 +4,16 @@ use tracing_subscriber::EnvFilter;
 use veil::config::Cli;
 
 fn main() -> ExitCode {
+    // The daemon running this program again to draw a scene: not a command,
+    // and nothing of the rest is needed for it.
+    #[cfg(feature = "scenes")]
+    {
+        let mut args = std::env::args_os().skip(1);
+        if args.next().as_deref() == Some(veil::engine::scene::RENDERER_ARG.as_ref()) {
+            return veil_scene::link::serve(&args.collect::<Vec<_>>());
+        }
+    }
+
     // Diagnostics go to stderr. Stdout is left for what a command prints as its
     // result. Colours only on a terminal: under systemd stderr is the journal,
     // which would store the escape codes. The journal also has its own time.

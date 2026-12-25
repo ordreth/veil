@@ -409,6 +409,10 @@ impl VideoPlane for Plane {
             .collect()
     }
 
+    fn dmabuf_device(&self) -> Option<u64> {
+        self.dmabuf.as_ref()?.device
+    }
+
     fn import(&self, frame: &DmabufFrame<'_>) -> Imported {
         let Some(imports) = &self.dmabuf else {
             return Imported::Refused;
@@ -673,6 +677,7 @@ struct Imports {
     /// veil's binding of `zwp_linux_dmabuf_v1` (`dmabuf.rs`).
     global: ZwpLinuxDmabufV1,
     formats: Arc<[DrmFormat]>,
+    device: Option<u64>,
     /// How to tell the compositor how colours are coded, and which codings.
     colors: Option<(WpColorRepresentationManagerV1, Arc<[ColorCoding]>)>,
     /// Formats the compositor refused to import (`dmabuf.rs`).
@@ -685,6 +690,7 @@ impl Imports {
         Self {
             global: dmabuf.global,
             formats: dmabuf.formats,
+            device: dmabuf.device,
             colors: dmabuf.colors,
             refused: dmabuf.refused,
             cache: Mutex::new(Cache {

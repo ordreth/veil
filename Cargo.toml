@@ -1,3 +1,7 @@
+# `crates/scene` is part of the daemon only with the `scenes` feature.
+[workspace]
+members = ["crates/scene"]
+
 [package]
 name = "veil"
 version = "1.0.0-beta.3-dev"
@@ -23,7 +27,13 @@ path = "src/lib.rs"
 name = "veil"
 path = "src/main.rs"
 
+[features]
+# Wallpaper Engine scenes, unfinished: off by default. Needs libgbm to build,
+# and libEGL and a GPU to run.
+scenes = ["dep:veil-scene"]
+
 [dependencies]
+veil-scene = { path = "crates/scene", features = ["screen"], optional = true }
 smithay-client-toolkit = "0.19"
 wayland-client = { version = "0.31", features = ["system"] }
 gstreamer = "0.22"
@@ -51,6 +61,10 @@ clap_complete = "4"
 clap_complete_nushell = "4"
 clap_mangen = "0.3"
 
+[dev-dependencies]
+# For the scene files the tests of the `scenes` feature make.
+lz4_flex = "0.14"
+
 # The project's coding standards, as far as a tool can check them, for every
 # target of the package (library, binary, tests).
 #
@@ -58,13 +72,16 @@ clap_mangen = "0.3"
 # (`engine::video`: a GStreamer element of its own, and the file descriptors
 # of dmabuf frames) allows it for itself, and there clippy refuses an `unsafe`
 # without a `SAFETY` comment.
-[lints.rust]
+[workspace.lints.rust]
 unsafe_code = "deny"
 
 # No bare `unwrap()`, in tests neither: `.expect("...")` says what was expected.
-[lints.clippy]
+[workspace.lints.clippy]
 undocumented_unsafe_blocks = "deny"
 unwrap_used = "deny"
+
+[lints]
+workspace = true
 
 [profile.release]
 lto = true

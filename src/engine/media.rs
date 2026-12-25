@@ -43,11 +43,14 @@ const VIDEO_EXTENSIONS: &[&str] = &[
     "asf", "flv", "3gp", "vob",
 ];
 
-/// The two kinds of wallpaper, and so the two engines.
+/// The kinds of wallpaper, and so the engines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaKind {
     Image,
     Video,
+    /// A Wallpaper Engine scene package.
+    #[cfg(feature = "scenes")]
+    Scene,
 }
 
 /// What the first bytes of a file say it is.
@@ -59,6 +62,9 @@ pub enum Content {
     UnsupportedImage(&'static str),
     /// A video container, by its name for the log.
     Video(&'static str),
+    /// A Wallpaper Engine scene package.
+    #[cfg(feature = "scenes")]
+    Scene,
     /// Nothing this module knows.
     Unknown,
 }
@@ -74,6 +80,11 @@ pub fn sniff(header: &[u8]) -> Content {
     }
     if let Some(format) = unsupported_picture(header) {
         return Content::UnsupportedImage(format);
+    }
+    // `scene.pkg` starts with its version string, after its length (8).
+    #[cfg(feature = "scenes")]
+    if header.starts_with(b"\x08\0\0\0PKGV") {
+        return Content::Scene;
     }
     match video_container(header) {
         Some(container) => Content::Video(container),
@@ -256,6 +267,11 @@ pub fn detect(path: &Path) -> Result<MediaKind, VeilError> {
             tracing::debug!("'{name}' is a video ({container}) by its content");
             MediaKind::Video
         }
+        #[cfg(feature = "scenes")]
+        Content::Scene => {
+            tracing::debug!("'{name}' is a Wallpaper Engine scene by its content");
+            return Ok(MediaKind::Scene);
+        }
         Content::Unknown => {
             let Some(kind) = hint else {
                 return Err(VeilError::UnknownMedia(name.to_string()));
@@ -271,6 +287,9 @@ pub fn detect(path: &Path) -> Result<MediaKind, VeilError> {
         let (is, named) = match kind {
             MediaKind::Image => ("an image", "a video"),
             MediaKind::Video => ("a video", "an image"),
+            // Returned above: no extension means "scene".
+            #[cfg(feature = "scenes")]
+            MediaKind::Scene => ("a scene", "another kind of file"),
         };
         tracing::info!("'{name}' is {is}, although it is named like {named}");
     }

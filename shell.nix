@@ -18,7 +18,8 @@ pkgs.mkShell {
     cargo-about
   ];
 
-  inherit (veil) buildInputs;
+  # libgbm and, at run time, libEGL: the `scenes` feature.
+  buildInputs = veil.buildInputs ++ [ pkgs.libgbm ];
 
   # The headless sway, the screenshot and client tools the tests drive, what
   # the benchmark needs to make its clips (ffmpeg) and read the daemon's
@@ -39,5 +40,6 @@ pkgs.mkShell {
 
   shellHook = ''
     export GST_PLUGIN_SYSTEM_PATH_1_0="${veil.gstPluginPath}"
+    export LD_LIBRARY_PATH="${pkgs.libglvnd}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
   '';
 }

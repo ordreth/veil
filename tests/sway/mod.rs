@@ -131,6 +131,8 @@ impl Sway {
         match renderer {
             Renderer::Pixman => command.env("WLR_RENDERER", "pixman"),
             Renderer::Gpu { name, node } => command
+                // sway refuses to start beside NVIDIA's driver without it.
+                .arg("--unsupported-gpu")
                 .env("WLR_RENDERER", name)
                 .env("WLR_RENDER_DRM_DEVICE", node),
         };

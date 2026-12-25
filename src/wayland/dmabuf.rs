@@ -55,6 +55,8 @@ pub struct Dmabuf {
     feedback: Option<ZwpLinuxDmabufFeedbackV1>,
     /// What the latest feedback said.
     formats: Arc<[DrmFormat]>,
+    /// The device it draws with, from the same feedback.
+    device: Option<u64>,
     /// `wp_color_representation_manager_v1`, if the compositor has it.
     colors: Option<WpColorRepresentationManagerV1>,
     /// The codings it can be told.
@@ -70,6 +72,8 @@ pub struct PlaneDmabuf {
     pub global: ZwpLinuxDmabufV1,
     /// The format and modifier pairs the compositor takes.
     pub formats: Arc<[DrmFormat]>,
+    /// The device it draws with, if it says.
+    pub device: Option<u64>,
     /// How to tell the compositor how a frame's colours are coded, and which
     /// codings it can be told; `None` if it cannot be told any.
     pub colors: Option<(WpColorRepresentationManagerV1, Arc<[ColorCoding]>)>,
@@ -105,6 +109,7 @@ impl Dmabuf {
             global,
             feedback,
             formats: Arc::from([]),
+            device: None,
             colors,
             codings: Vec::new(),
             refused: Arc::default(),
@@ -129,6 +134,7 @@ impl Dmabuf {
         (!formats.is_empty()).then_some(PlaneDmabuf {
             global,
             formats,
+            device: self.device,
             colors,
             refused: Arc::clone(&self.refused),
         })
@@ -251,6 +257,7 @@ impl DmabufHandler for AppState {
             );
         }
         self.dmabuf.formats = formats;
+        self.dmabuf.device = Some(feedback.main_device());
     }
 
     // Buffers are made with veil's own binding (`plane.rs`), never through

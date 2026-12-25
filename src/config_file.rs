@@ -443,8 +443,7 @@ pub fn check(explicit: Option<&Path>) -> Result<String, VeilError> {
         .filter_map(|(name, section)| Some((name.as_str(), section.input.as_deref()?)))
         .filter_map(|(name, input)| {
             match crate::engine::Source::open(input, ScaleOptions::default()) {
-                Ok(source) if source.is_video() => Some((name, "video")),
-                Ok(_) => Some((name, "image")),
+                Ok(source) => Some((name, source.kind_name())),
                 Err(e) => {
                     problems.push(format!("[output.\"{name}\"]: {e}"));
                     None

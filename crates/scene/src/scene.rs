@@ -1,0 +1,320 @@
+//! `scene.json`: which pictures are drawn where. Effects, particles, puppets'
+//! bones, text, scripts and timelines are not read yet; the layers that this
+//! leaves out are listed in [`Scene::skipped`]. Effects on a picture that is
+//! drawn are passed over in silence.
+
+use std::collections::HashMap;
+
+use serde_json::Value;
+
+use crate::pkg::Package;
+use crate::{malformed, mdl, Error};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Blend {
+    Normal,
+    Translucent,
+    Additive,
+}
+
+/// Maps a layer's pixels (x right, y up, from its origin) to the canvas
+/// (origin bottom left): `[a, b, c, d, x, y]` for `(a u + c v + x, b u + d v + y)`.
+pub type Affine = [f32; 6];
+
+/// Triangles of `[x, y, u, v]`; the texture's top is `v` = 0.
+#[derive(Debug)]
+pub struct Mesh {
+    pub vertices: Vec<[f32; 4]>,
+    pub indices: Vec<u16>,
+}
+
+impl Mesh {
+    fn rectangle([w, h]: [f32; 2], [x, y]: [f32; 2]) -> Self {
+        let (left, right) = (x - w / 2.0, x + w / 2.0);
+        let (bottom, top) = (y - h / 2.0, y + h / 2.0);
+        Self {
+            vertices: vec![
+                [left, bottom, 0.0, 1.0],
+                [right, bottom, 1.0, 1.0],
+                [left, top, 0.0, 0.0],
+                [right, top, 1.0, 0.0],
+            ],
+            indices: vec![0, 1, 2, 2, 1, 3],
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Layer {
+    pub name: String,
+    pub transform: Affine,
+    pub mesh: Mesh,
+    /// A puppet's mesh picks its parts out of the whole texture; otherwise
+    /// `u` and `v` cover the picture (of an animation, its current frame).
+    pub atlas: bool,
+    /// Multiplies the texture; the last is the opacity.
+    pub color: [f32; 4],
+    /// A file of the package; `None` is a plain color.
+    pub texture: Option<String>,
+    pub blend: Blend,
+}
+
+#[derive(Debug)]
+pub struct Scene {
+    pub width: u32,
+    pub height: u32,
+    pub clear: [f32; 3],
+    /// Bottom first.
+    pub layers: Vec<Layer>,
+    pub skipped: Vec<String>,
+}
+
+pub fn load(package: &Package) -> Result<Scene, Error> {
+    let scene = json(package, "scene.json")?;
+    let general = &scene["general"];
+    let canvas = &general["orthogonalprojection"];
+    let side = |key| {
+        canvas[key]
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| (1..=16384).contains(n))
+    };
+    let (Some(width), Some(height)) = (side("width"), side("height")) else {
+        return Err(Error::Unsupported("not a 2D scene of a fixed size".into()));
+    };
+    let clear = vector(&general["clearcolor"]).unwrap_or([0.0; 3]);
+
+    let objects = scene["objects"]
+        .as_array()
+        .ok_or_else(|| malformed("scene.json has no objects"))?;
+    let by_id: HashMap<i64, &Value> = objects
+        .iter()
+        .filter_map(|o| Some((o["id"].as_i64()?, o)))
+        .collect();
+
+    let mut layers = Vec::new();
+    let mut skipped = Vec::new();
+    for object in objects {
+        let name = object["name"].as_str().unwrap_or("unnamed");
+        match layer(package, object, &by_id) {
+            Ok(Some(layer)) => layers.push(layer),
+            Ok(None) => {}
+            Err(why) => skipped.push(format!("{name}: {why}")),
+        }
+    }
+    Ok(Scene {
+        width,
+        height,
+        clear,
+        layers,
+        skipped,
+    })
+}
+
+/// `None` for what is hidden or draws nothing by design.
+fn layer(
+    package: &Package,
+    object: &Value,
+    by_id: &HashMap<i64, &Value>,
+) -> Result<Option<Layer>, Error> {
+    let unsupported = |what: &str| Err(Error::Unsupported(what.into()));
+    let Some(chain) = ancestry(object, by_id)? else {
+        return Ok(None);
+    };
+    let Some(model) = object["image"].as_str() else {
+        for kind in ["particle", "text", "model"] {
+            if !object[kind].is_null() {
+                return unsupported(kind);
+            }
+        }
+        return Ok(None);
+    };
+    if chain.iter().any(|o| !o["attachment"].is_null()) {
+        return unsupported("attached to a puppet's bone");
+    }
+    if value(&object["colorBlendMode"]).as_i64().unwrap_or(0) != 0 {
+        return unsupported("color blend mode");
+    }
+    let has_effects = object["effects"].as_array().is_some_and(|e| !e.is_empty());
+
+    // The engine's own models, which are not in the package.
+    let (info, material) = match model {
+        "models/util/composelayer.json" | "models/util/fullscreenlayer.json" => {
+            return unsupported("a layer of effects only")
+        }
+        "models/util/solidlayer.json" => (Value::Null, None),
+        _ => {
+            let info = json(package, model)?;
+            let material = info["material"]
+                .as_str()
+                .ok_or_else(|| malformed(format!("{model} names no material")))?;
+            let material = if info["solidlayer"].as_bool() == Some(true) {
+                None
+            } else {
+                Some(json(package, material)?)
+            };
+            (info, material)
+        }
+    };
+
+    let mut texture = None;
+    let mut blend = Blend::Translucent;
+    match &material {
+        // Without its effects a plain color layer is often an opaque sheet.
+        None if has_effects => return unsupported("a plain layer drawn by effects"),
+        None => {}
+        Some(material) => {
+            let pass = &material["passes"][0];
+            let name = pass["textures"][0]
+                .as_str()
+                .ok_or_else(|| malformed("a material without a texture"))?;
+            let file = format!("materials/{name}.tex");
+            if package.get(&file).is_none() {
+                return unsupported(&format!("{name} is not in the package"));
+            }
+            texture = Some(file);
+            blend = match pass["blending"].as_str() {
+                Some("additive") => Blend::Additive,
+                Some("normal") => Blend::Normal,
+                _ => Blend::Translucent,
+            };
+        }
+    }
+
+    let size = vector::<2>(value(&object["size"]))
+        .or_else(|| {
+            let side = |key: &str| info[key].as_f64().map(|n| n as f32);
+            Some([side("width")?, side("height")?])
+        })
+        .ok_or_else(|| Error::Unsupported("a layer of no stated size".into()));
+
+    let puppet = info["puppet"].as_str();
+    let mesh = match puppet {
+        Some(file) => {
+            let bytes = package
+                .get(file)
+                .ok_or_else(|| malformed(format!("{file} is not in the package")))?;
+            mdl::parse(bytes)?
+        }
+        None => {
+            // Alignment says which point of the layer sits on its origin.
+            let alignment = object["alignment"].as_str().unwrap_or("center");
+            let shift = |low, high| {
+                if alignment.contains(low) {
+                    0.5
+                } else if alignment.contains(high) {
+                    -0.5
+                } else {
+                    0.0
+                }
+            };
+            let size = size?;
+            let offset = [
+                shift("left", "right") * size[0],
+                shift("bottom", "top") * size[1],
+            ];
+            Mesh::rectangle(size, offset)
+        }
+    };
+    let transform = chain
+        .iter()
+        .fold([1.0, 0.0, 0.0, 1.0, 0.0, 0.0], |inner, o| {
+            compose(placement(o), inner)
+        });
+
+    let mut color = [1.0; 4];
+    let tint = vector::<3>(value(&object["color"])).unwrap_or([1.0; 3]);
+    let brightness = number(&object["brightness"]).unwrap_or(1.0);
+    for (out, channel) in color.iter_mut().zip(tint) {
+        *out = channel * brightness;
+    }
+    color[3] = number(&object["alpha"]).unwrap_or(1.0);
+
+    Ok(Some(Layer {
+        name: object["name"].as_str().unwrap_or("unnamed").into(),
+        transform,
+        mesh,
+        atlas: puppet.is_some(),
+        color,
+        texture,
+        blend,
+    }))
+}
+
+/// The object and its parents, nearest first; `None` if any of them is hidden.
+fn ancestry<'a>(
+    object: &'a Value,
+    by_id: &HashMap<i64, &'a Value>,
+) -> Result<Option<Vec<&'a Value>>, Error> {
+    let mut chain = vec![object];
+    let mut current = object;
+    loop {
+        if value(&current["visible"]).as_bool() == Some(false) {
+            return Ok(None);
+        }
+        let Some(id) = current["parent"].as_i64() else {
+            return Ok(Some(chain));
+        };
+        current = by_id
+            .get(&id)
+            .ok_or_else(|| malformed("a parent that is not there"))?;
+        if chain.len() > by_id.len() {
+            return Err(malformed("objects that are their own parents"));
+        }
+        chain.push(current);
+    }
+}
+
+/// An object's move, turn and stretch, within its parent.
+fn placement(object: &Value) -> Affine {
+    let origin = vector::<3>(value(&object["origin"])).unwrap_or([0.0; 3]);
+    let angle = vector::<3>(value(&object["angles"])).unwrap_or([0.0; 3])[2];
+    let scale = vector::<3>(value(&object["scale"])).unwrap_or([1.0; 3]);
+    let (sin, cos) = angle.sin_cos();
+    [
+        cos * scale[0],
+        sin * scale[0],
+        -sin * scale[1],
+        cos * scale[1],
+        origin[0],
+        origin[1],
+    ]
+}
+
+/// `inner`, then `outer`.
+fn compose(outer: Affine, inner: Affine) -> Affine {
+    let [a, b, c, d, x, y] = outer;
+    let turn = |u: f32, v: f32| (a * u + c * v, b * u + d * v);
+    let (ia, ib) = turn(inner[0], inner[1]);
+    let (ic, id) = turn(inner[2], inner[3]);
+    let (ix, iy) = turn(inner[4], inner[5]);
+    [ia, ib, ic, id, ix + x, iy + y]
+}
+
+/// A setting tied to a user property, a script or a timeline is an object that
+/// holds its resting value.
+fn value(setting: &Value) -> &Value {
+    setting.get("value").unwrap_or(setting)
+}
+
+fn number(setting: &Value) -> Option<f32> {
+    value(setting).as_f64().map(|n| n as f32)
+}
+
+/// Vectors are strings of numbers: `"1920.00000 1080.00000 0.00000"`.
+fn vector<const N: usize>(setting: &Value) -> Option<[f32; N]> {
+    let mut parts = setting.as_str()?.split_whitespace();
+    let mut out = [0.0; N];
+    for slot in &mut out {
+        *slot = parts.next()?.parse().ok()?;
+    }
+    Some(out)
+}
+
+fn json(package: &Package, name: &str) -> Result<Value, Error> {
+    let bytes = package
+        .get(name)
+        .ok_or_else(|| malformed(format!("{name} is not in the package")))?;
+    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    serde_json::from_slice(bytes).map_err(|e| malformed(format!("{name}: {e}")))
+}

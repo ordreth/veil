@@ -6,6 +6,8 @@ use std::sync::Arc;
 pub mod image;
 pub mod loader;
 pub mod media;
+#[cfg(feature = "scenes")]
+pub mod scene;
 // The only module that may contain `unsafe` (see `[lints]` in `Cargo.toml`):
 // it subclasses a GStreamer element, and the `glib` macros that do that expand
 // to `unsafe` code. Its own is one block in `video::sink`, which borrows the
@@ -53,6 +55,9 @@ enum SourceKind {
     /// built from the source holds a share until it has drawn (or prepared)
     /// its first frame.
     Image(Arc<image::Picture>),
+    /// Read by the renderer process of each engine, never here.
+    #[cfg(feature = "scenes")]
+    Scene,
 }
 
 impl Source {
@@ -64,6 +69,8 @@ impl Source {
                 Path::new(input),
                 options.bg_color,
             )?)),
+            #[cfg(feature = "scenes")]
+            media::MediaKind::Scene => SourceKind::Scene,
         };
         Ok(Self {
             input: input.to_string(),
@@ -75,6 +82,22 @@ impl Source {
     /// Whether the file is played as a video.
     pub fn is_video(&self) -> bool {
         matches!(self.kind, SourceKind::Video)
+    }
+
+    /// What the file is, in a word (`veil config check`).
+    pub fn kind_name(&self) -> &'static str {
+        match self.kind {
+            SourceKind::Video => "video",
+            SourceKind::Image(_) => "image",
+            #[cfg(feature = "scenes")]
+            SourceKind::Scene => "scene",
+        }
+    }
+
+    #[cfg(feature = "scenes")]
+    fn scene_engine(&self) -> Engine {
+        let path = PathBuf::from(&self.input);
+        Box::new(scene::SceneEngine::new(path, self.options))
     }
 
     /// One engine, for one output: `VideoEngine` for a video (and for a GIF
@@ -90,6 +113,8 @@ impl Source {
                 Arc::clone(decoded),
                 self.options,
             ))),
+            #[cfg(feature = "scenes")]
+            SourceKind::Scene => Ok(self.scene_engine()),
         }
     }
 
@@ -98,6 +123,10 @@ impl Source {
     /// prepared). An image is composited once per distinct canvas size, and
     /// engines with the same size share that frame.
     pub fn engines(self, canvases: &[Option<(u32, u32)>]) -> Result<Vec<Engine>, VeilError> {
+        #[cfg(feature = "scenes")]
+        if matches!(self.kind, SourceKind::Scene) {
+            return Ok(canvases.iter().map(|_| self.scene_engine()).collect());
+        }
         let decoded = match self.kind {
             SourceKind::Image(decoded) => decoded,
             SourceKind::Video => {
@@ -111,6 +140,9 @@ impl Source {
                 }
                 return Ok(engines);
             }
+            // Returned above.
+            #[cfg(feature = "scenes")]
+            SourceKind::Scene => return Ok(Vec::new()),
         };
 
         let path = PathBuf::from(&self.input);
@@ -186,6 +218,13 @@ pub trait VideoPlane: Send + Sync {
     /// frames go through `allocate`.
     fn dmabuf_formats(&self) -> Arc<[DrmFormat]> {
         Arc::from([])
+    }
+
+    /// The GPU the compositor draws with, as a device number, if it says
+    /// (`zwp_linux_dmabuf_v1` version 4). A renderer of veil's own draws there:
+    /// another GPU's buffers may be in no layout the compositor takes.
+    fn dmabuf_device(&self) -> Option<u64> {
+        None
     }
 
     /// Makes a dmabuf frame known to the compositor, the first time it comes,

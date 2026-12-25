@@ -42,6 +42,8 @@ rustPlatform.buildRustPackage {
       ../Cargo.toml
       ../Cargo.lock
       ../src
+      # A workspace member: cargo reads it even to build veil alone.
+      ../crates
       ../tests
       # Installed, and read by `tests/systemd.rs`.
       ../contrib/systemd/veil.service
