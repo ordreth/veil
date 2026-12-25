@@ -928,14 +928,16 @@ impl Cloud {
     }
 
     /// Calls `draw` for `system` and each under it, with its triangles for
-    /// each image of its texture. `sheet` gives a system's frames.
+    /// each image of its texture, all carried by `moved` on the canvas. `sheet`
+    /// gives a system's frames.
     pub fn triangles<'a>(
         &self,
         system: &'a System,
+        moved: Affine,
         sheet: &impl Fn(&System) -> Vec<Sprite>,
         draw: &mut impl FnMut(&'a System, usize, &[Vertex]),
     ) {
-        triangles(&self.state, system, sheet, draw);
+        triangles(&self.state, system, moved, sheet, draw);
     }
 }
 
@@ -947,9 +949,11 @@ fn longest_start(system: &System) -> f32 {
 fn triangles<'a>(
     state: &State,
     system: &'a System,
+    moved: Affine,
     sheet: &impl Fn(&System) -> Vec<Sprite>,
     draw: &mut impl FnMut(&'a System, usize, &[Vertex]),
 ) {
+    let transform = compose(moved, system.transform);
     let sprites = sheet(system);
     let mut images: Vec<Vec<Vertex>> = Vec::new();
     for p in &state.particles {
@@ -964,7 +968,7 @@ fn triangles<'a>(
         if images.len() <= sprite.image {
             images.resize_with(sprite.image + 1, Vec::new);
         }
-        quads(system, p, sprite, &mut images[sprite.image]);
+        quads(system, transform, p, sprite, &mut images[sprite.image]);
     }
     for (image, vertices) in images.iter().enumerate() {
         if !vertices.is_empty() {
@@ -972,17 +976,17 @@ fn triangles<'a>(
         }
     }
     for (state, child) in state.children.iter().zip(&system.children) {
-        triangles(state, child, sheet, draw);
+        triangles(state, child, moved, sheet, draw);
     }
 }
 
 /// Adds the triangles of one particle.
-fn quads(system: &System, p: &Particle, sprite: Sprite, out: &mut Vec<Vertex>) {
+fn quads(system: &System, transform: Affine, p: &Particle, sprite: Sprite, out: &mut Vec<Vertex>) {
     let Seen { at, size, color } = seen(system, p);
     if size <= 0.0 || color[3] <= 0.0 {
         return;
     }
-    let [a, b, c, d, x, y] = system.transform;
+    let [a, b, c, d, x, y] = transform;
     let [left, top, width, height] = sprite.region;
     let [red, green, blue, alpha] = color;
     let vertex = |[px, py]: [f32; 2], u: f32, v: f32| {

@@ -11,7 +11,7 @@ use khronos_egl as egl;
 use crate::effect::{Effect, Pass, Slot};
 use crate::particle::{Cloud, Sprite, System};
 use crate::pkg::Package;
-use crate::scene::{Affine, Blend, Layer, Mesh, Scene};
+use crate::scene::{compose, Affine, Blend, Layer, Mesh, Scene, UNMOVED};
 use crate::tex::{self, Format, Texture};
 use crate::Error;
 
@@ -29,9 +29,14 @@ const FRAGMENT: &str = "#version 300 es
 precision mediump float;
 uniform sampler2D image;
 uniform vec4 color;
+uniform bool atlas;
 in vec2 uv;
 out vec4 pixel;
-void main() { pixel = texture(image, uv) * color; }";
+void main() {
+    // A puppet's mesh may reach past its picture, where there is nothing.
+    if (atlas && uv != clamp(uv, 0.0, 1.0)) discard;
+    pixel = texture(image, uv) * color;
+}";
 
 const PARTICLE_VERTEX: &str = "#version 300 es
 uniform mat3 place;
@@ -145,6 +150,7 @@ pub struct Stage<'a> {
     place: Option<glow::UniformLocation>,
     region: Option<glow::UniformLocation>,
     color: Option<glow::UniformLocation>,
+    atlas: Option<glow::UniformLocation>,
     /// A mesh of the layers', and the square the effects draw.
     mesh: glow::VertexArray,
     points: glow::Buffer,
@@ -323,7 +329,7 @@ impl Renderer {
 
         let canvas = self.target((scene.width as i32, scene.height as i32))?;
         let mut particles = self.particles()?;
-        for (index, (_, system)) in scene.particles.iter().enumerate() {
+        for (index, (_, system, _)) in scene.particles.iter().enumerate() {
             match self.particle_textures(package, system, limit, &mut particles.textures) {
                 Ok(()) => {
                     let cloud = RefCell::new(Cloud::new(system));
@@ -339,6 +345,7 @@ impl Renderer {
             place: gl.get_uniform_location(program, "place"),
             region: gl.get_uniform_location(program, "region"),
             color: gl.get_uniform_location(program, "color"),
+            atlas: gl.get_uniform_location(program, "atlas"),
             mesh,
             points: vertices,
             square,
@@ -881,6 +888,7 @@ impl Stage<'_> {
     pub fn animated(&self) -> bool {
         let mut chains = self.layers.iter().filter_map(|l| l.chain.as_ref());
         !self.particles.clouds.is_empty()
+            || !self.scene.rigs.is_empty()
             || self.textures.values().any(|t| t.texture.frames.len() > 1)
             || chains.any(|c| c.effects.iter().flatten().any(|p| p.time.is_some()))
     }
@@ -940,11 +948,13 @@ impl Stage<'_> {
         gl.clear_color(r, g, b, 1.0);
         gl.clear(glow::COLOR_BUFFER_BIT);
 
+        let rigs = scene.rigs.iter();
+        let poses: Vec<Vec<Affine>> = rigs.map(|rig| rig.pose(seconds)).collect();
         let mut clouds = self.particles.clouds.iter().peekable();
         for ready in &self.layers {
             let under = |(index, _): &&(usize, _)| scene.particles[*index].0 <= ready.layer;
             while let Some((index, cloud)) = clouds.next_if(under) {
-                self.cloud(*index, cloud, seconds);
+                self.cloud(*index, cloud, seconds, &poses);
             }
             let Some(layer) = scene.layers.get(ready.layer) else {
                 continue;
@@ -960,7 +970,9 @@ impl Stage<'_> {
             }
 
             // Canvas pixels to clip space.
-            let [a, b, c, d, x, y] = layer.transform;
+            let moved = layer.follow.map_or(UNMOVED, |f| f.moved(&poses));
+            let transform = compose(moved, layer.transform);
+            let [a, b, c, d, x, y] = transform;
             let (sx, sy) = (2.0 / scene.width as f32, 2.0 / scene.height as f32);
             #[rustfmt::skip]
             let place = [
@@ -970,24 +982,38 @@ impl Stage<'_> {
             ];
             let mut color = layer.color;
             if let Some(chain) = &ready.chain {
-                (name, color) = self.run(layer, chain, name, region, seconds);
+                (name, color) = self.run(layer, chain, transform, name, region, seconds);
                 region = WHOLE;
                 self.into(self.canvas, canvas_size);
             }
 
             blend(gl, layer.blend);
-            self.draw_mesh(&layer.mesh, name, &place, region, color);
+            let posed = layer.rig.and_then(|index| {
+                let rig = scene.rigs.get(index)?;
+                Some(Mesh {
+                    vertices: rig.skin(poses.get(index)?),
+                    indices: layer.mesh.indices.clone(),
+                })
+            });
+            let mesh = posed.as_ref().unwrap_or(&layer.mesh);
+            self.draw_mesh(mesh, name, &place, region, color, layer.atlas);
         }
         for (index, cloud) in clouds {
-            self.cloud(*index, cloud, seconds);
+            self.cloud(*index, cloud, seconds, &poses);
         }
     }
 
     /// Moves the scene's particle system `index` to `seconds` and draws it on
     /// the canvas, which is bound.
-    unsafe fn cloud(&self, index: usize, cloud: &RefCell<Cloud>, seconds: f32) {
+    unsafe fn cloud(
+        &self,
+        index: usize,
+        cloud: &RefCell<Cloud>,
+        seconds: f32,
+        poses: &[Vec<Affine>],
+    ) {
         let (gl, scene, particles) = (self.gl, self.scene, &self.particles);
-        let Some((_, system)) = scene.particles.get(index) else {
+        let Some((_, system, follow)) = scene.particles.get(index) else {
             return;
         };
         let mut cloud = cloud.borrow_mut();
@@ -1005,7 +1031,8 @@ impl Stage<'_> {
             let uploaded = particles.textures.get(&system.texture);
             uploaded.map_or_else(Vec::new, |u| sprites(&u.texture))
         };
-        cloud.triangles(system, &sheet, &mut |system, image, vertices| {
+        let moved = follow.map_or(UNMOVED, |f| f.moved(poses));
+        cloud.triangles(system, moved, &sheet, &mut |system, image, vertices| {
             let uploaded = particles.textures.get(&system.texture);
             let Some(&name) = uploaded.and_then(|u| u.names.get(image)) else {
                 return;
@@ -1032,6 +1059,7 @@ impl Stage<'_> {
         place: &[f32; 9],
         region: [f32; 4],
         color: [f32; 4],
+        atlas: bool,
     ) {
         let gl = self.gl;
         gl.use_program(Some(self.program));
@@ -1043,6 +1071,7 @@ impl Stage<'_> {
         gl.uniform_matrix_3_f32_slice(self.place.as_ref(), false, place);
         gl.uniform_4_f32_slice(self.region.as_ref(), &region);
         gl.uniform_4_f32_slice(self.color.as_ref(), &color);
+        gl.uniform_1_i32(self.atlas.as_ref(), i32::from(atlas));
         let points = mesh.vertices.as_flattened();
         let points: Vec<u8> = points.iter().flat_map(|n| n.to_ne_bytes()).collect();
         gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &points, glow::STREAM_DRAW);
@@ -1063,6 +1092,7 @@ impl Stage<'_> {
         &self,
         layer: &Layer,
         chain: &Chain,
+        transform: Affine,
         picture: glow::Texture,
         region: [f32; 4],
         seconds: f32,
@@ -1085,8 +1115,8 @@ impl Stage<'_> {
             [1.0, 1.0, 1.0, alpha]
         };
         if layer.backdrop {
-            let under = backdrop(&layer.mesh, layer.transform, self.scene);
-            self.draw_mesh(&under, self.canvas.texture, &UNPLACED, WHOLE, WHITE);
+            let under = backdrop(&layer.mesh, transform, self.scene);
+            self.draw_mesh(&under, self.canvas.texture, &UNPLACED, WHOLE, WHITE, false);
         } else {
             let color = if layer.texture.is_some() {
                 WHITE
@@ -1102,7 +1132,7 @@ impl Stage<'_> {
                 ],
                 indices: vec![0, 1, 2, 2, 1, 3],
             };
-            self.draw_mesh(&square, picture, &UNPLACED, region, color);
+            self.draw_mesh(&square, picture, &UNPLACED, region, color, false);
         }
 
         let mut current = 0;

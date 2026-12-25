@@ -7,6 +7,7 @@ pub mod link;
 pub mod mdl;
 pub mod particle;
 pub mod pkg;
+pub mod puppet;
 pub mod render;
 pub mod scene;
 mod shader;
@@ -55,6 +56,20 @@ impl<'a> Reader<'a> {
         let mut bytes = [0; 4];
         bytes.copy_from_slice(self.take(4)?);
         Ok(u32::from_le_bytes(bytes))
+    }
+
+    fn u16(&mut self) -> Result<u16, Error> {
+        let mut bytes = [0; 2];
+        bytes.copy_from_slice(self.take(2)?);
+        Ok(u16::from_le_bytes(bytes))
+    }
+
+    /// A NUL-terminated string.
+    fn text(&mut self) -> Result<&'a [u8], Error> {
+        let rest = self.data.get(self.pos..).unwrap_or_default();
+        let len = rest.iter().position(|&b| b == 0).unwrap_or(rest.len());
+        let text = self.take(len + 1)?;
+        Ok(&text[..len])
     }
 
     fn f32(&mut self) -> Result<f32, Error> {

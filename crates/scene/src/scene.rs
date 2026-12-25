@@ -1,15 +1,20 @@
 //! `scene.json`: which pictures and particles are drawn where, under which
-//! effects. Puppets' bones, text, scripts and timelines are not read yet;
+//! effects, and what moves them. Text, scripts and timelines are not read yet;
 //! what this leaves out is listed in [`Scene::skipped`].
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use serde_json::Value;
 
 use crate::effect::{self, Effect};
 use crate::particle;
 use crate::pkg::Package;
+use crate::puppet::{invert, Playing, Puppet, Rig};
 use crate::{malformed, mdl, Error};
+
+/// Of animations playing on one puppet; the samples have a tenth of this.
+const MOST_PLAYING: usize = 64;
 
 /// Of particles in a scene; the samples' come to a tenth of this.
 const MOST_PARTICLES: usize = 100_000;
@@ -26,7 +31,7 @@ pub enum Blend {
 pub type Affine = [f32; 6];
 
 /// Triangles of `[x, y, u, v]`; the texture's top is `v` = 0.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Mesh {
     pub vertices: Vec<[f32; 4]>,
     pub indices: Vec<u16>,
@@ -53,6 +58,10 @@ pub struct Layer {
     pub name: String,
     pub transform: Affine,
     pub mesh: Mesh,
+    /// The puppet in [`Scene::rigs`] whose bones move the mesh.
+    pub rig: Option<usize>,
+    /// The bone the layer hangs from, if that moves.
+    pub follow: Option<Follow>,
     /// A puppet's mesh picks its parts out of the whole texture; otherwise
     /// `u` and `v` cover the picture (of an animation, its current frame).
     pub atlas: bool,
@@ -69,6 +78,25 @@ pub struct Layer {
     pub effects: Vec<Effect>,
 }
 
+/// What a bone does to an object attached to it.
+#[derive(Debug, Clone, Copy)]
+pub struct Follow {
+    rig: usize,
+    bone: usize,
+    /// Places the puppet on the canvas, and takes it off again.
+    puppet: [Affine; 2],
+}
+
+impl Follow {
+    /// How the canvas moves from the object's resting place, with `poses` of
+    /// each of the scene's rigs.
+    pub fn moved(&self, poses: &[Vec<Affine>]) -> Affine {
+        let [on, off] = self.puppet;
+        let bone = poses.get(self.rig).and_then(|p| p.get(self.bone));
+        bone.map_or(UNMOVED, |&bone| compose(on, compose(bone, off)))
+    }
+}
+
 #[derive(Debug)]
 pub struct Scene {
     pub width: u32,
@@ -77,7 +105,9 @@ pub struct Scene {
     /// Bottom first.
     pub layers: Vec<Layer>,
     /// Bottom first, each over the first `n` layers.
-    pub particles: Vec<(usize, particle::System)>,
+    pub particles: Vec<(usize, particle::System, Option<Follow>)>,
+    /// The puppets that move.
+    pub rigs: Vec<Rig>,
     pub skipped: Vec<String>,
 }
 
@@ -107,21 +137,30 @@ pub fn load(package: &Package) -> Result<Scene, Error> {
     let mut layers = Vec::new();
     let mut particles = Vec::new();
     let mut skipped = Vec::new();
+    let mut puppets = Puppets::default();
     let mut room = MOST_PARTICLES;
     for object in objects {
         let name = object["name"].as_str().unwrap_or("unnamed");
         let drawn = match object["particle"].as_str() {
-            Some(file) => system(package, file, object, &by_id, &mut skipped).and_then(|found| {
-                if let Some(found) = found {
-                    room = room
-                        .checked_sub(found.most())
-                        .ok_or_else(|| Error::Unsupported("too many particles".into()))?;
-                    particles.push((layers.len(), found));
-                }
-                Ok(())
-            }),
-            None => layer(package, object, &by_id, [width, height], &mut skipped)
-                .map(|found| layers.extend(found)),
+            Some(file) => system(package, file, object, &by_id, &mut puppets, &mut skipped)
+                .and_then(|found| {
+                    if let Some((found, follow)) = found {
+                        room = room
+                            .checked_sub(found.most())
+                            .ok_or_else(|| Error::Unsupported("too many particles".into()))?;
+                        particles.push((layers.len(), found, follow));
+                    }
+                    Ok(())
+                }),
+            None => layer(
+                package,
+                object,
+                &by_id,
+                [width, height],
+                &mut puppets,
+                &mut skipped,
+            )
+            .map(|found| layers.extend(found)),
         };
         if let Err(why) = drawn {
             skipped.push(format!("{name}: {why}"));
@@ -133,6 +172,7 @@ pub fn load(package: &Package) -> Result<Scene, Error> {
         clear,
         layers,
         particles,
+        rigs: puppets.rigs,
         skipped,
     })
 }
@@ -143,20 +183,16 @@ fn system(
     file: &str,
     object: &Value,
     by_id: &HashMap<i64, &Value>,
+    puppets: &mut Puppets,
     skipped: &mut Vec<String>,
-) -> Result<Option<particle::System>, Error> {
+) -> Result<Option<(particle::System, Option<Follow>)>, Error> {
     let Some(chain) = ancestry(object, by_id)? else {
         return Ok(None);
     };
-    if attached(&chain) {
-        return Err(Error::Unsupported("attached to a puppet's bone".into()));
-    }
+    let (transform, follow) = puppets.place(package, &chain, skipped)?;
     let instance = &object["instanceoverride"];
-    particle::load(package, file, instance, placed(&chain), skipped).map(Some)
-}
-
-fn attached(chain: &[&Value]) -> bool {
-    chain.iter().any(|o| !o["attachment"].is_null())
+    let system = particle::load(package, file, instance, transform, skipped)?;
+    Ok(Some((system, follow)))
 }
 
 /// Where an object and its parents, nearest first, put its pixels.
@@ -166,7 +202,112 @@ fn placed(chain: &[&Value]) -> Affine {
         .fold(UNMOVED, |inner, o| compose(placement(o), inner))
 }
 
-const UNMOVED: Affine = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+/// The scene's puppets, each read once however many objects need it.
+#[derive(Default)]
+struct Puppets {
+    /// By the object's id: the file, and its rig if it moves.
+    read: HashMap<i64, (Rc<Puppet>, Option<usize>)>,
+    rigs: Vec<Rig>,
+}
+
+impl Puppets {
+    /// The puppet that `object` draws from `file`.
+    fn of(
+        &mut self,
+        package: &Package,
+        object: &Value,
+        file: &str,
+        skipped: &mut Vec<String>,
+    ) -> Result<(Rc<Puppet>, Option<usize>), Error> {
+        let id = object["id"].as_i64();
+        if let Some(found) = id.and_then(|id| self.read.get(&id)) {
+            return Ok(found.clone());
+        }
+        let bytes = package
+            .read(file)
+            .ok_or_else(|| malformed(format!("{file} is not in the package")))?;
+        let puppet = Rc::new(mdl::parse(&bytes)?);
+
+        let name = object["name"].as_str().unwrap_or("unnamed");
+        let mut layers = Vec::new();
+        let asked = object["animationlayers"].as_array().into_iter().flatten();
+        for layer in asked.filter(|l| value(&l["visible"]).as_bool() != Some(false)) {
+            let wanted = layer["animation"].as_u64();
+            let found = puppet.animations.iter().position(|a| Some(a.id) == wanted);
+            match found {
+                Some(animation) if layers.len() < MOST_PLAYING => layers.push(Playing {
+                    animation,
+                    rate: number(&layer["rate"]).unwrap_or(1.0),
+                    blend: number(&layer["blend"]).unwrap_or(1.0),
+                    additive: value(&layer["additive"]).as_bool() == Some(true),
+                }),
+                Some(_) => skipped.push(format!("{name}: too many animations")),
+                None => skipped.push(format!("{name}: an animation that is not in {file}")),
+            }
+        }
+        let rig = (!layers.is_empty()).then(|| {
+            if puppet.morphs {
+                skipped.push(format!("{name}: mesh shapes"));
+            }
+            self.rigs.push(Rig {
+                puppet: Rc::clone(&puppet),
+                layers,
+            });
+            self.rigs.len() - 1
+        });
+        if let Some(id) = id {
+            self.read.insert(id, (Rc::clone(&puppet), rig));
+        }
+        Ok((puppet, rig))
+    }
+
+    /// Where an object and its parents, nearest first, put its pixels, and the
+    /// bone that moves them.
+    fn place(
+        &mut self,
+        package: &Package,
+        chain: &[&Value],
+        skipped: &mut Vec<String>,
+    ) -> Result<(Affine, Option<Follow>), Error> {
+        let Some(hung) = chain.iter().position(|o| !o["attachment"].is_null()) else {
+            return Ok((placed(chain), None));
+        };
+        let unsupported = |what: &str| Error::Unsupported(what.into());
+        let (below, above) = chain.split_at(hung + 1);
+        if above.iter().any(|o| !o["attachment"].is_null()) {
+            return Err(unsupported("attached to what is attached itself"));
+        }
+        let parent = above
+            .first()
+            .ok_or_else(|| unsupported("attached to nothing"))?;
+        let model = parent["image"]
+            .as_str()
+            .ok_or_else(|| unsupported("attached to what is not a puppet"))?;
+        let info = json(package, model)?;
+        let file = info["puppet"]
+            .as_str()
+            .ok_or_else(|| unsupported("attached to what is not a puppet"))?;
+        let (puppet, rig) = self.of(package, parent, file, skipped)?;
+
+        let wanted = chain[hung]["attachment"].as_str();
+        let point = puppet
+            .attachments
+            .iter()
+            .find(|a| Some(a.name.as_str()) == wanted)
+            .ok_or_else(|| unsupported("attached to a point the puppet does not have"))?;
+        let bone = puppet.rest().get(point.bone).copied().unwrap_or(UNMOVED);
+        let on = placed(above);
+        let hook = compose(on, compose(bone, point.local));
+        let follow = rig.zip(invert(on)).map(|(rig, off)| Follow {
+            rig,
+            bone: point.bone,
+            puppet: [on, off],
+        });
+        Ok((compose(hook, placed(below)), follow))
+    }
+}
+
+pub(crate) const UNMOVED: Affine = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
 /// `None` for what is hidden or draws nothing by design.
 fn layer(
@@ -174,6 +315,7 @@ fn layer(
     object: &Value,
     by_id: &HashMap<i64, &Value>,
     canvas: [u32; 2],
+    puppets: &mut Puppets,
     skipped: &mut Vec<String>,
 ) -> Result<Option<Layer>, Error> {
     let unsupported = |what: &str| Err(Error::Unsupported(what.into()));
@@ -188,9 +330,6 @@ fn layer(
         }
         return Ok(None);
     };
-    if attached(&chain) {
-        return unsupported("attached to a puppet's bone");
-    }
     if value(&object["colorBlendMode"]).as_i64().unwrap_or(0) != 0 {
         return unsupported("color blend mode");
     }
@@ -269,12 +408,12 @@ fn layer(
     let size = if fullscreen { Ok(canvas) } else { size };
 
     let puppet = info["puppet"].as_str();
+    let mut rig = None;
     let mesh = match puppet {
         Some(file) => {
-            let bytes = package
-                .read(file)
-                .ok_or_else(|| malformed(format!("{file} is not in the package")))?;
-            mdl::parse(&bytes)?
+            let (puppet, moves) = puppets.of(package, object, file, skipped)?;
+            rig = moves;
+            puppet.mesh.clone()
         }
         None if fullscreen => Mesh::rectangle(canvas, [canvas[0] / 2.0, canvas[1] / 2.0]),
         None => {
@@ -299,7 +438,11 @@ fn layer(
             Mesh::rectangle(size, offset)
         }
     };
-    let transform = if fullscreen { UNMOVED } else { placed(&chain) };
+    let (transform, follow) = if fullscreen {
+        (UNMOVED, None)
+    } else {
+        puppets.place(package, &chain, skipped)?
+    };
 
     let mut color = [1.0; 4];
     let tint = vector::<3>(value(&object["color"])).unwrap_or([1.0; 3]);
@@ -313,6 +456,8 @@ fn layer(
         name: name.into(),
         transform,
         mesh,
+        rig,
+        follow,
         atlas: puppet.is_some(),
         color,
         texture,

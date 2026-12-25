@@ -20,6 +20,8 @@ const SCENE: &str = r#"{
     {"id": 4, "name": "dust", "particle": "p.json"}
   ]
 }"#;
+/// The transform that moves nothing.
+const UNMOVED: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 const MODEL: &str = r#"{"material": "materials/a.json"}"#;
 const MATERIAL: &str = r#"{"passes": [{"textures": ["a"], "blending": "normal"}]}"#;
 
@@ -78,28 +80,147 @@ fn cut_short_files_are_errors() {
     }
 }
 
-#[test]
-fn puppet_meshes_are_read_and_checked() {
-    let model = |last: u16| {
-        let mut out = b"MDLV0017\0".to_vec();
-        u32s(&mut out, &[0, 1, 1]);
-        out.extend_from_slice(b"materials/a.json\0");
-        u32s(&mut out, &[0, 0, 0x0180_000f, 3 * 80]);
-        for i in 0..3 {
-            let mut vertex = [0.0f32; 20];
-            (vertex[0], vertex[18]) = (i as f32, 0.5);
-            u32s(&mut out, &vertex.map(f32::to_bits));
-        }
-        u32s(&mut out, &[6]);
-        [0, 1, last]
+/// A right triangle of 2 pixels, all of it at `u` of the picture, on one bone at (1, 0), with a point `hand` a pixel above it and
+/// two animations that take the bone's x through 1, 3 and 5.
+fn puppet(last: u16, u: f32) -> Vec<u8> {
+    let mut out = b"MDLV0017\0".to_vec();
+    u32s(&mut out, &[0, 1, 1]);
+    out.extend_from_slice(b"materials/a.json\0");
+    u32s(&mut out, &[0, 0, 0x0180_000f, 3 * 80]);
+    for (x, y) in [(0.0, 0.0), (2.0, 0.0), (0.0, 2.0)] {
+        let mut vertex = [0.0f32; 20];
+        (vertex[0], vertex[1], vertex[14], vertex[18]) = (x, y, 1.0, u);
+        u32s(&mut out, &vertex.map(f32::to_bits));
+    }
+    u32s(&mut out, &[6]);
+    let halves = |out: &mut Vec<u8>, values: &[u16]| {
+        values
             .iter()
-            .for_each(|i| out.extend_from_slice(&i.to_le_bytes()));
-        out
+            .for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
     };
-    let mesh = mdl::parse(&model(2)).expect("a mesh");
-    assert_eq!(mesh.vertices[2], [2.0, 0.0, 0.5, 0.0]);
-    assert_eq!(mesh.indices, [0, 1, 2]);
-    assert!(mdl::parse(&model(3)).is_err());
+    halves(&mut out, &[0, 1, last]);
+
+    let matrix = |out: &mut Vec<u8>, x: f32, y: f32| {
+        let mut m = [0.0f32; 16];
+        (m[0], m[5], m[10], m[15], m[12], m[13]) = (1.0, 1.0, 1.0, 1.0, x, y);
+        u32s(out, &m.map(f32::to_bits));
+    };
+    let section = |out: &mut Vec<u8>, tag: &str, body: Vec<u8>| {
+        out.extend_from_slice(tag.as_bytes());
+        out.push(0);
+        let end = out.len() + 4 + body.len();
+        u32s(out, &[end as u32]);
+        out.extend(body);
+    };
+
+    let mut bones = Vec::new();
+    u32s(&mut bones, &[1]);
+    bones.push(0);
+    u32s(&mut bones, &[1, u32::MAX, 64]);
+    matrix(&mut bones, 1.0, 0.0);
+    bones.push(0);
+    section(&mut out, "MDLS0002", bones);
+
+    let mut points = Vec::new();
+    halves(&mut points, &[1, 0]);
+    points.extend_from_slice(b"hand\0");
+    matrix(&mut points, 0.0, 1.0);
+    section(&mut out, "MDAT0001", points);
+
+    let mut animations = Vec::new();
+    u32s(&mut animations, &[2]);
+    for (id, mode) in [(7, "loop"), (8, "mirror")] {
+        u32s(&mut animations, &[id, 0]);
+        animations.extend_from_slice(b"a\0");
+        animations.extend_from_slice(mode.as_bytes());
+        animations.push(0);
+        u32s(&mut animations, &[1f32.to_bits(), 2, 0, 1, 0, 3 * 36]);
+        for x in [1.0f32, 3.0, 5.0] {
+            let key = [x, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+            u32s(&mut animations, &key.map(f32::to_bits));
+        }
+        animations.extend_from_slice(&[0; 10]);
+    }
+    section(&mut out, "MDLA0004", animations);
+    out
+}
+
+#[test]
+fn puppets_are_read_and_checked() {
+    let read = mdl::parse(&puppet(2, 0.5)).expect("a puppet");
+    assert_eq!(read.mesh.vertices[2], [0.0, 2.0, 0.5, 0.0]);
+    assert_eq!(read.mesh.indices, [0, 1, 2]);
+    assert_eq!(read.weights[2][0], (0, 1.0));
+    assert_eq!(read.bones[0].bind, [1.0, 0.0, 0.0, 1.0, 1.0, 0.0]);
+    assert_eq!(read.attachments[0].name, "hand");
+    let ids: Vec<u64> = read.animations.iter().map(|a| a.id).collect();
+    assert_eq!(ids, [7, 8]);
+    assert!(mdl::parse(&puppet(3, 0.5)).is_err());
+    // Cut anywhere, it is refused or read in part: never a crash.
+    let whole = puppet(2, 0.5);
+    for len in 0..whole.len() {
+        let _ = mdl::parse(&whole[..len]);
+    }
+}
+
+fn puppet_scene(animationlayers: &str) -> Package {
+    let json = format!(
+        r#"{{
+      "general": {{"orthogonalprojection": {{"width": 64, "height": 36}}}},
+      "objects": [
+        {{"id": 2, "name": "held", "parent": 1, "attachment": "hand",
+          "image": "models/a.json", "origin": "0 0 0", "size": "2 2"}},
+        {{"id": 1, "name": "doll", "image": "models/p.json", "origin": "10 10 0",
+          "size": "2 2", "animationlayers": {animationlayers}}}
+      ]
+    }}"#
+    );
+    Package::parse(package(&[
+        ("scene.json", json.as_bytes()),
+        ("models/a.json", MODEL.as_bytes()),
+        (
+            "models/p.json",
+            br#"{"material": "materials/a.json", "puppet": "models/p.mdl"}"#,
+        ),
+        ("models/p.mdl", &puppet(2, 0.5)),
+        ("materials/a.json", MATERIAL.as_bytes()),
+        ("materials/a.tex", &[]),
+    ]))
+    .expect("a package")
+}
+
+#[test]
+fn a_puppets_bones_move_its_mesh_and_what_hangs_from_them() {
+    let playing = r#"[{"animation": 8, "rate": 0.5, "blend": 1}]"#;
+    let scene = scene::load(&puppet_scene(playing)).expect("a scene");
+    assert!(scene.skipped.is_empty(), "{:?}", scene.skipped);
+    assert_eq!(scene.rigs.len(), 1);
+    let [held, doll] = &scene.layers[..] else {
+        panic!("two layers");
+    };
+    // The point is a pixel right of and above the doll's origin.
+    assert_eq!(held.transform, [1.0, 0.0, 0.0, 1.0, 11.0, 11.0]);
+
+    // Two seconds at half the rate is one key on: two pixels to the right.
+    let poses = [scene.rigs[0].pose(2.0)];
+    let vertices = scene.rigs[0].skin(&poses[0]);
+    assert_eq!(vertices[0], [2.0, 0.0, 0.5, 0.0]);
+    let follow = held.follow.expect("a bone to hang from");
+    assert_eq!(follow.moved(&poses), [1.0, 0.0, 0.0, 1.0, 2.0, 0.0]);
+    assert_eq!(doll.rig, Some(0));
+}
+
+#[test]
+fn a_puppet_with_nothing_playing_rests() {
+    let hidden = r#"[{"animation": 8, "visible": false}, {"animation": 9}]"#;
+    let scene = scene::load(&puppet_scene(hidden)).expect("a scene");
+    assert_eq!(
+        scene.skipped,
+        ["doll: an animation that is not in models/p.mdl"]
+    );
+    assert!(scene.rigs.is_empty());
+    assert!(scene.layers.iter().all(|l| l.follow.is_none()));
+    assert_eq!(scene.layers[0].transform[4..], [11.0, 11.0]);
 }
 
 #[test]
@@ -326,7 +447,7 @@ fn corners(cloud: &mut Cloud, system: &System, seconds: f32) -> Vec<[f32; 8]> {
         }]
     };
     let mut all = Vec::new();
-    cloud.triangles(system, &sheet, &mut |_, _, vertices| {
+    cloud.triangles(system, UNMOVED, &sheet, &mut |_, _, vertices| {
         all.extend_from_slice(vertices);
     });
     all
@@ -336,7 +457,7 @@ fn corners(cloud: &mut Cloud, system: &System, seconds: f32) -> Vec<[f32; 8]> {
 fn particles_are_born_move_and_die() {
     let scene = scene::load(&dusty(DUST, "null", &[])).expect("a scene");
     assert_eq!(scene.skipped, ["p.json: operator vortex"]);
-    let (below, system) = &scene.particles[0];
+    let (below, system, _) = &scene.particles[0];
     assert_eq!(*below, 0);
 
     let mut cloud = Cloud::new(system);
@@ -434,4 +555,46 @@ fn draws_particles_of_a_one_channel_texture() {
         .expect("a frame");
     assert_eq!(skipped, ["p.json: operator vortex"]);
     assert_eq!(drawn[..4], [0, 255, 0, 255]);
+}
+
+#[test]
+#[ignore = "needs EGL: nix shell nixpkgs#libglvnd, then LD_LIBRARY_PATH=<it>/lib cargo test -p veil-scene -- --ignored"]
+fn draws_a_puppet_where_its_bones_are() {
+    let json = r#"{
+      "general": {"clearcolor": "0 0 0", "orthogonalprojection": {"width": 8, "height": 4}},
+      "objects": [{"id": 1, "name": "doll", "image": "models/p.json",
+                   "origin": "0 0 0", "size": "2 2",
+                   "animationlayers": [{"animation": 8}]}]
+    }"#;
+    let sample = |u| {
+        Package::parse(package(&[
+            ("scene.json", json.as_bytes()),
+            (
+                "models/p.json",
+                br#"{"material": "materials/a.json", "puppet": "models/p.mdl"}"#,
+            ),
+            ("models/p.mdl", &puppet(2, u)),
+            ("materials/a.json", MATERIAL.as_bytes()),
+            (
+                "materials/a.tex",
+                &texture(1, 1, false, &[255, 0, 0, 255], &[]),
+            ),
+        ]))
+        .expect("a package")
+    };
+    let renderer = Renderer::new().expect("a renderer");
+    // The bottom row, a column at a time, as whether it is red.
+    let row = |u: f32, seconds| {
+        let package = sample(u);
+        let scene = scene::load(&package).expect("a scene");
+        let drawn = renderer
+            .draw(&package, &scene, seconds, &mut Vec::new())
+            .expect("a frame");
+        let bottom = drawn[3 * 8 * 4..].as_chunks::<4>().0.iter();
+        bottom.map(|p| u8::from(p[0] == 255)).collect::<Vec<_>>()
+    };
+    assert_eq!(row(0.5, 0.0), [1, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(row(0.5, 1.0), [0, 0, 1, 0, 0, 0, 0, 0]);
+    // Past the picture's edge there is nothing.
+    assert_eq!(row(1.5, 0.0), [0; 8]);
 }
