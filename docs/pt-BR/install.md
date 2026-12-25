@@ -30,11 +30,13 @@ O binário usa o GStreamer, a GLib e a biblioteca cliente do Wayland do sistema,
 
 ```bash
 sudo apt install libwayland-client0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-  gstreamer1.0-plugins-bad gstreamer1.0-libav                      # Debian, Ubuntu
+  gstreamer1.0-plugins-bad gstreamer1.0-libav \
+  libgbm1 libegl1 fontconfig                                       # Debian, Ubuntu
 sudo dnf install libwayland-client gstreamer1-plugins-base gstreamer1-plugins-good \
-  gstreamer1-plugins-bad-free gstreamer1-plugin-libav gstreamer1-plugin-openh264   # Fedora
+  gstreamer1-plugins-bad-free gstreamer1-plugin-libav gstreamer1-plugin-openh264 \
+  mesa-libgbm libglvnd-egl fontconfig                                              # Fedora
 sudo pacman -S --needed wayland gstreamer gst-plugins-base gst-plugins-good \
-  gst-plugins-bad gst-libav                                        # Arch Linux
+  gst-plugins-bad gst-libav mesa libglvnd fontconfig               # Arch Linux
 ```
 
 O tarball x86_64 foi instalado com esses pacotes e executado em um sway headless no Debian 12 (GStreamer 1.22.0), Debian 13 (1.26.2), Ubuntu 22.04 (1.20.3), Ubuntu 24.04 (1.24.2), Fedora 44 e Arch Linux (ambos 1.28.8), em 2026-10-19: uma imagem, um MP4 H.264 e um WebM VP9 foram exibidos e reproduzidos em todos eles. GIFs animados exigem o GStreamer 1.26 ou mais recente: no Ubuntu 22.04 e 24.04 e no Debian 12 eles ficam parados ou não iniciam (no Debian 12, também com um núcleo de CPU inteiro ocupado), por causa do demuxer de GIF do GStreamer; [converta-os para vídeo](/apps/veil/docs/troubleshooting#um-gif-animado-fica-parado-não-inicia-ou-mantém-um-núcleo-ocupado). No Ubuntu 24.04, os vídeos de 1080p exibiram apenas de metade a um quarto dos seus quadros no sway headless, por um motivo ainda não encontrado ([problema conhecido 8](/apps/veil/docs/known-issues#8-versões-mais-antigas-do-gstreamer-gifs-animados-e-quadros-descartados-no-ubuntu-2404)). O workflow de lançamento compila o tarball aarch64 com o mesmo script em uma máquina ARM e executa os testes lá; ele não foi executado com um compositor. O workflow `Installation on distributions` repete a verificação do x86_64 toda semana, com os pacotes acima ([`docs/testing.md`](https://github.com/ordreth/veil/blob/stable/docs/testing.md)).
@@ -71,7 +73,8 @@ São necessários Rust 1.89 ou mais recente, um compilador C e `pkg-config`, os 
 
 ```bash
 sudo pacman -S --needed base-devel git rust pkgconf wayland libxkbcommon \
-  gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav
+  gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav \
+  mesa libglvnd fontconfig
 sudo pacman -S gst-plugin-va    # VA-API hardware decoding (Intel, AMD)
 ```
 
@@ -80,7 +83,8 @@ sudo pacman -S gst-plugin-va    # VA-API hardware decoding (Intel, AMD)
 ```bash
 sudo apt install build-essential git pkg-config curl libwayland-dev libxkbcommon-dev \
   libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-  gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+  gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav \
+  libgbm-dev libegl1 fontconfig
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 . "$HOME/.cargo/env"    # or open a new shell
 ```
@@ -90,7 +94,8 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 ```bash
 sudo apt install build-essential git pkg-config cargo libwayland-dev libxkbcommon-dev \
   libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-  gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+  gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav \
+  libgbm-dev libegl1 fontconfig
 ```
 
 **Fedora 44** (GStreamer 1.28.8, Rust 1.99):
@@ -98,7 +103,8 @@ sudo apt install build-essential git pkg-config cargo libwayland-dev libxkbcommo
 ```bash
 sudo dnf install gcc git rust cargo pkgconf-pkg-config wayland-devel libxkbcommon-devel \
   gstreamer1-devel gstreamer1-plugins-base-devel gstreamer1-plugins-good \
-  gstreamer1-plugins-bad-free gstreamer1-plugin-libav gstreamer1-plugin-openh264
+  gstreamer1-plugins-bad-free gstreamer1-plugin-libav gstreamer1-plugin-openh264 \
+  mesa-libgbm-devel libglvnd-egl fontconfig
 ```
 
 O GStreamer próprio do Fedora não tem decodificador por software para HEVC e decodifica H.264 com `openh264dec` (do repositório da Cisco, que o Fedora habilita). Para HEVC por software, o FFmpeg completo do RPM Fusion é o complemento usual (não testado aqui). No Debian, no Ubuntu e no Fedora, os decodificadores VA-API e NVIDIA estão nos plugins `bad`; o Arch tem o VA-API em `gst-plugin-va`. A decodificação por hardware não foi testada nos contêineres (eles não tinham GPU).

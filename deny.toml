@@ -24,6 +24,9 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant: needed by zbus 5, which notify-rust needs" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names: needed by zbus 5, which notify-rust needs" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: needed by zbus 5, which notify-rust needs" },
+    # Reads the fonts of a scene's text. It forbids `unsafe`, so a bad font
+    # can at worst end the renderer process.
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser: needed by ab_glyph 0.2.33, the latest; drawing text with another crate removes the need" },
 ]
 
 [licenses]

@@ -31,3 +31,13 @@ license = "MIT OR Zlib OR Apache-2.0"
 path = "LICENSE-MIT.md"
 license = "MIT"
 checksum = "799e9ca9d179295ef372f25d3769cdda7d25bb2668add6a6a1e22d1e4c678b8d"
+
+# rquickjs-sys compiles QuickJS into veil: its MIT notice goes with the
+# binding's own.
+[rquickjs-sys.clarify]
+license = "MIT"
+
+[[rquickjs-sys.clarify.files]]
+path = "quickjs/LICENSE"
+license = "MIT"
+checksum = "96f73f9d2a16c21a36b418f06073be26e7d6d5e7c1bc99756b21a4f2c74ef171"

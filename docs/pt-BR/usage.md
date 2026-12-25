@@ -48,6 +48,18 @@ Se um arquivo é uma imagem ou um vídeo, isso é lido do seu conteúdo, não do
 
 Um caminho que não existe, um diretório, um arquivo vazio e um arquivo que não pode ser lido são recusados exatamente com esse motivo. Um vídeo com um único quadro é exibido como uma imagem estática, sem loop.
 
+## Cenas do Wallpaper Engine
+
+Uma cena é o arquivo `scene.pkg` de um papel de parede do Wallpaper Engine. Se o Steam o baixou, ele está em `steamapps/workshop/content/431960/<id>/`:
+
+```bash
+veil set --input ~/.local/share/Steam/steamapps/workshop/content/431960/<id>/scene.pkg
+```
+
+A maioria das cenas usa shaders e texturas da pasta `assets` do próprio Wallpaper Engine, que o veil não distribui: você precisa da sua própria cópia do Wallpaper Engine. O veil procura a pasta na biblioteca do Steam em que a cena está e depois em `~/.local/share/Steam`; `VEIL_WE_ASSETS` no ambiente do daemon indica outro lugar.
+
+O veil desenha só cenas 2D, a até 30 quadros por segundo. Não há som, mouse nem informações do reprodutor de mídia por trás delas, nem linhas do tempo ou propriedades do usuário, então partes de algumas cenas ficam paradas ou faltando; o log diz o que ficou de fora. Os scripts rodam sem acesso a arquivos nem à rede. A cena é desenhada por um segundo processo, que não roda em sandbox ([segurança](/apps/veil/security)).
+
 ## Trocar o papel de parede
 
 ```bash

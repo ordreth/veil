@@ -2,7 +2,7 @@
 //! GPU, with scene files made here. CI has no GPU, so they are ignored:
 //!
 //! ```text
-//! nix develop .#headless -c cargo test --features scenes --test scene -- --ignored --test-threads=1
+//! nix develop .#headless -c cargo test --test scene -- --ignored --test-threads=1
 //! ```
 //!
 //! They run on the first render node, or the one in `VEIL_TEST_RENDER_NODE`.
@@ -114,7 +114,7 @@ fn renderers(daemon: &Daemon) -> Vec<String> {
 }
 
 #[test]
-#[ignore = "needs a GPU: cargo test --features scenes --test scene -- --ignored"]
+#[ignore = "needs a GPU: cargo test --test scene -- --ignored"]
 fn a_still_scene_is_drawn_once_fitted_and_shown_again_after_a_restart() {
     let sway = start("scene-still");
     let daemon = sway.daemon(&[]);
@@ -148,7 +148,7 @@ fn a_still_scene_is_drawn_once_fitted_and_shown_again_after_a_restart() {
 }
 
 #[test]
-#[ignore = "needs a GPU: cargo test --features scenes --test scene -- --ignored"]
+#[ignore = "needs a GPU: cargo test --test scene -- --ignored"]
 fn an_animated_scene_plays_pauses_and_survives_losing_its_renderer() {
     let sway = start("scene-blinking");
     let daemon = sway.daemon(&[]);
@@ -180,7 +180,7 @@ fn an_animated_scene_plays_pauses_and_survives_losing_its_renderer() {
 }
 
 #[test]
-#[ignore = "needs a GPU: cargo test --features scenes --test scene -- --ignored"]
+#[ignore = "needs a GPU: cargo test --test scene -- --ignored"]
 fn a_scene_with_a_script_keeps_being_drawn() {
     let sway = start("scene-flashing");
     let daemon = sway.daemon(&[]);
@@ -193,7 +193,7 @@ fn a_scene_with_a_script_keeps_being_drawn() {
 }
 
 #[test]
-#[ignore = "needs a GPU: cargo test --features scenes --test scene -- --ignored"]
+#[ignore = "needs a GPU: cargo test --test scene -- --ignored"]
 fn a_scene_that_cannot_be_drawn_is_refused_and_the_wallpaper_stays() {
     let sway = start("scene-broken");
     let daemon = sway.daemon(&[]);

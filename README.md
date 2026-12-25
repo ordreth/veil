@@ -2,9 +2,9 @@
 
 # veil
 
-**veil** is a wallpaper daemon for Wayland compositors with the layer-shell protocol (Hyprland, sway and other wlroots compositors). It shows a picture or a looping video on each monitor, can give every monitor a wallpaper of its own, pauses a video nobody can see, and brings back what each monitor showed after a restart. It is written in Rust, plays videos with GStreamer, and is controlled from the command line, a configuration file, or a socket that scripts and status bars can use.
+**veil** is a wallpaper daemon for Wayland compositors with the layer-shell protocol (Hyprland, sway and other wlroots compositors). It shows a picture, a looping video or a Wallpaper Engine scene on each monitor, can give every monitor a wallpaper of its own, pauses a video nobody can see, and brings back what each monitor showed after a restart. It is written in Rust, plays videos with GStreamer, and is controlled from the command line, a configuration file, or a socket that scripts and status bars can use.
 
-> **Status: beta (latest release: 1.0.0-beta.2).** Free to use, source-available, not open source (see [License](#license)). This README describes `main`, the work towards the next release ([Versions and branches](#versions-and-branches)). veil is checked by automated tests only ([`docs/testing.md`](docs/testing.md)): unit tests, the real daemon in a headless sway, and soaks, in CI. We use it daily on Hyprland, with NVIDIA and Intel graphics; what no test covers (Hyprland's own rendering, graphics cards and architectures CI does not have, other compositors) is listed there, and what was seen working where is in the [support matrix](docs/troubleshooting.md#support-matrix). Other distributions and compositors are looked at as people who use them show interest. What is known to be wrong is under [Known limitations](#known-limitations).
+> **Status: beta (latest release: 1.0.0-beta.3).** Free to use, source-available, not open source (see [License](#license)). This README describes `main`, the work towards the next release ([Versions and branches](#versions-and-branches)). veil is checked by automated tests only ([`docs/testing.md`](docs/testing.md)): unit tests, the real daemon in a headless sway, and soaks, in CI. We use it daily on Hyprland, with NVIDIA and Intel graphics; what no test covers (Hyprland's own rendering, graphics cards and architectures CI does not have, other compositors) is listed there, and what was seen working where is in the [support matrix](docs/troubleshooting.md#support-matrix). Other distributions and compositors are looked at as people who use them show interest. What is known to be wrong is under [Known limitations](#known-limitations).
 
 ## Quick start
 
@@ -38,6 +38,7 @@ To start veil with your session, use its [systemd user unit](#run-as-a-systemd-u
 | Pause a video behind a fullscreen window (or windows that cover it) | Supported on sway, experimental on Hyprland | Read from the compositor's IPC. On Hyprland 0.56.2 a fullscreen window paused its output and closing it played the video again (2026-10-20); with `--pause-on covered` and other cases it was checked against a fake Hyprland only. |
 | Stop a video while the screen is locked or the monitor is off | Supported on sway, experimental elsewhere | Works on any compositor that stops taking the video's frames, as sway does; not checked on Hyprland (lock and DPMS). The video starts again from its beginning. |
 | Hardware video decoding | Experimental | NVIDIA (`nvcodec`) decodes on the GPU, but every frame is converted to RGB on the CPU ([known issue 7](docs/known-issues.md)). Intel and AMD (VA-API) decode on the GPU and hand their frames to the compositor as they are, in dmabufs, when the compositor takes them (sway does; Hyprland up to 0.57 does not, so there they are converted on the CPU too). Checked on Intel in a headless sway; AMD and a real session not checked. Software decoding always works. |
+| [Wallpaper Engine scenes](#wallpaper-engine-scenes) (2D) | Experimental | Layers, effects, particles, puppets, text and scripts. No sound, mouse or media-player information. Tried on Hyprland; its GPU tests are not run in CI. |
 | Animated GIFs | Supported | Played as videos; needs GStreamer's `libav` plugins. |
 | Hyprland | Experimental | veil's main target and our daily setup (0.56.2 and 0.57.2). Its backend (the automatic pause) is tested against a fake Hyprland; Hyprland's own rendering is not covered by tests ([`docs/testing.md`](docs/testing.md)). |
 | Other compositors with layer-shell (river, niri, Wayfire, labwc, KDE Plasma) | Experimental | Should work; nobody has reported yet. No pause behind windows there (the lock and power-off stop still applies). |
@@ -74,7 +75,7 @@ How each number was measured, and what was measured before, is in [`docs/measure
 
 ## Installation
 
-veil needs a Wayland compositor with `wlr-layer-shell` and GStreamer 1.x with the plugin sets `base`, `good`, `bad` and `libav` at run time (the hardware decoders are in `bad`). `XDG_RUNTIME_DIR` must be set, as it is in any desktop session.
+veil needs a Wayland compositor with `wlr-layer-shell` and GStreamer 1.x with the plugin sets `base`, `good`, `bad` and `libav` at run time (the hardware decoders are in `bad`). It also needs `libgbm`; [Wallpaper Engine scenes](#wallpaper-engine-scenes) need `libEGL` too, and fontconfig's `fc-match` for their text. `XDG_RUNTIME_DIR` must be set, as it is in any desktop session.
 
 ### Prebuilt binaries
 
@@ -97,14 +98,16 @@ The binary uses the system's GStreamer, GLib and Wayland client library, and nee
 
 ```bash
 sudo apt install libwayland-client0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
-  gstreamer1.0-plugins-bad gstreamer1.0-libav                      # Debian, Ubuntu
+  gstreamer1.0-plugins-bad gstreamer1.0-libav \
+  libgbm1 libegl1 fontconfig                                       # Debian, Ubuntu
 sudo dnf install libwayland-client gstreamer1-plugins-base gstreamer1-plugins-good \
-  gstreamer1-plugins-bad-free gstreamer1-plugin-libav gstreamer1-plugin-openh264   # Fedora
+  gstreamer1-plugins-bad-free gstreamer1-plugin-libav gstreamer1-plugin-openh264 \
+  mesa-libgbm libglvnd-egl fontconfig                                              # Fedora
 sudo pacman -S --needed wayland gstreamer gst-plugins-base gst-plugins-good \
-  gst-plugins-bad gst-libav                                        # Arch Linux
+  gst-plugins-bad gst-libav mesa libglvnd fontconfig               # Arch Linux
 ```
 
-The x86_64 tarball was installed with these packages and run in a headless sway on Debian 12 (GStreamer 1.22.0), Debian 13 (1.26.2), Ubuntu 22.04 (1.20.3), Ubuntu 24.04 (1.24.2), Fedora 44 and Arch Linux (both 1.28.8), on 2026-10-19: a picture, an H.264 MP4 and a VP9 WebM showed and played everywhere. Animated GIFs need GStreamer 1.26 or newer: on Ubuntu 22.04 and 24.04 and Debian 12 they stand still or do not start (on Debian 12 also with a whole CPU core busy), because of GStreamer's GIF demuxer; [convert them to a video](docs/troubleshooting.md#an-animated-gif-stands-still-does-not-start-or-keeps-a-core-busy). On Ubuntu 24.04, 1080p videos showed only a half to a quarter of their frames in the headless sway, for a reason not found yet ([known issue 8](docs/known-issues.md#8-older-gstreamer-versions-animated-gifs-and-frames-dropped-on-ubuntu-2404)). The release workflow builds the aarch64 tarball with the same script on an ARM machine and runs the tests there; it has not been run with a compositor. The workflow `Installation on distributions` repeats the x86_64 check every week, with the packages above ([`docs/testing.md`](docs/testing.md)).
+The x86_64 tarball was installed with these packages and run in a headless sway on Debian 12 (GStreamer 1.22.0), Debian 13 (1.26.2), Ubuntu 22.04 (1.20.3), Ubuntu 24.04 (1.24.2), Fedora 44 and Arch Linux (both 1.28.8), on 2026-10-19: a picture, an H.264 MP4 and a VP9 WebM showed and played everywhere. (That check was made before `libgbm`, `libEGL` and `fontconfig` joined the list.) Animated GIFs need GStreamer 1.26 or newer: on Ubuntu 22.04 and 24.04 and Debian 12 they stand still or do not start (on Debian 12 also with a whole CPU core busy), because of GStreamer's GIF demuxer; [convert them to a video](docs/troubleshooting.md#an-animated-gif-stands-still-does-not-start-or-keeps-a-core-busy). On Ubuntu 24.04, 1080p videos showed only a half to a quarter of their frames in the headless sway, for a reason not found yet ([known issue 8](docs/known-issues.md#8-older-gstreamer-versions-animated-gifs-and-frames-dropped-on-ubuntu-2404)). The release workflow builds the aarch64 tarball with the same script on an ARM machine and runs the tests there; it has not been run with a compositor. The workflow `Installation on distributions` repeats the x86_64 check every week, with the packages above ([`docs/testing.md`](docs/testing.md)).
 
 ### Nix and NixOS
 
@@ -132,13 +135,14 @@ The package is a wrapper around the binary that brings its own GStreamer plugin 
 
 ### From source
 
-You need Rust 1.89 or newer, a C compiler and `pkg-config`, the development files of Wayland, `libxkbcommon` and GStreamer, and the GStreamer plugins. These are the packages, checked on 2026-10-19: veil was built with them in a container of each distribution, and the result showed a picture and played an H.264 video, a VP9 video and an animated GIF in a headless sway. Other versions of these distributions were not tried.
+You need Rust 1.89 or newer, a C compiler and `pkg-config`, the development files of Wayland, `libxkbcommon` and GStreamer, and the GStreamer plugins. These are the packages, checked on 2026-10-19 (`libgbm`, `libEGL` and `fontconfig` were added for scenes afterwards): veil was built with them in a container of each distribution, and the result showed a picture and played an H.264 video, a VP9 video and an animated GIF in a headless sway. Other versions of these distributions were not tried.
 
 **Arch Linux** (GStreamer 1.28.8, Rust 1.99):
 
 ```bash
 sudo pacman -S --needed base-devel git rust pkgconf wayland libxkbcommon \
-  gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav
+  gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav \
+  mesa libglvnd fontconfig
 sudo pacman -S gst-plugin-va    # VA-API hardware decoding (Intel, AMD)
 ```
 
@@ -147,7 +151,8 @@ sudo pacman -S gst-plugin-va    # VA-API hardware decoding (Intel, AMD)
 ```bash
 sudo apt install build-essential git pkg-config curl libwayland-dev libxkbcommon-dev \
   libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-  gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+  gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav \
+  libgbm-dev libegl1 fontconfig
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 . "$HOME/.cargo/env"    # or open a new shell
 ```
@@ -157,7 +162,8 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 ```bash
 sudo apt install build-essential git pkg-config cargo libwayland-dev libxkbcommon-dev \
   libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-  gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+  gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav \
+  libgbm-dev libegl1 fontconfig
 ```
 
 **Fedora 44** (GStreamer 1.28.8, Rust 1.99):
@@ -165,7 +171,8 @@ sudo apt install build-essential git pkg-config cargo libwayland-dev libxkbcommo
 ```bash
 sudo dnf install gcc git rust cargo pkgconf-pkg-config wayland-devel libxkbcommon-devel \
   gstreamer1-devel gstreamer1-plugins-base-devel gstreamer1-plugins-good \
-  gstreamer1-plugins-bad-free gstreamer1-plugin-libav gstreamer1-plugin-openh264
+  gstreamer1-plugins-bad-free gstreamer1-plugin-libav gstreamer1-plugin-openh264 \
+  mesa-libgbm-devel libglvnd-egl fontconfig
 ```
 
 Fedora's own GStreamer has no software decoder for HEVC, and decodes H.264 with `openh264dec` (from the Cisco repository Fedora enables). For HEVC in software, the full FFmpeg of RPM Fusion is the usual addition (not tried here). On Debian, Ubuntu and Fedora the VA-API and NVIDIA decoders are in the `bad` plugins; Arch has VA-API in `gst-plugin-va`. Hardware decoding was not tried in the containers (they had no GPU).
@@ -239,6 +246,18 @@ Whether a file is a picture or a video is read from its content, not from its na
 | Anything else | Refused: `'notes.txt' is neither an image nor a video that veil recognises, by its content or by its extension`. |
 
 A path that does not exist, a directory, an empty file and a file that cannot be read are refused with exactly that reason. A video with a single frame is shown as a still picture and not looped.
+
+### Wallpaper Engine scenes
+
+A scene is the `scene.pkg` file of a Wallpaper Engine wallpaper. If Steam has downloaded it, it is in `steamapps/workshop/content/431960/<id>/`:
+
+```bash
+veil set --input ~/.local/share/Steam/steamapps/workshop/content/431960/<id>/scene.pkg
+```
+
+Most scenes use shaders and textures from Wallpaper Engine's own `assets` folder, which veil does not ship: you need your own copy of Wallpaper Engine. veil looks for the folder in the Steam library the scene is in, then in `~/.local/share/Steam`; `VEIL_WE_ASSETS` in the daemon's environment names another place.
+
+veil draws 2D scenes only, at up to 30 frames a second. There is no sound, mouse or media-player information behind them, and no timelines or user properties, so parts of some scenes stand still or are missing; the log says what was left out. Scripts run without access to files or the network. The scene is drawn by a second process, which is not sandboxed ([`SECURITY.md`](SECURITY.md)).
 
 ### Change the wallpaper
 
@@ -365,6 +384,7 @@ The details, the measurements and the options considered are in [`docs/known-iss
 - **The automatic pause knows only rectangles.** With `--pause-on covered` a translucent window counts as covering; a floating window that is moved is noticed at the next workspace or window event. It works under Hyprland (0.40 or newer) and sway only.
 - **A picture is scaled again on the event loop** when its monitor is resized or rescaled, once per change. A file that never finishes loading (a network mount that hangs) holds back later `veil set`, which give up after 30 seconds; the daemon keeps running.
 - **A video that hangs without an error is not noticed,** and one whose frames are damaged while its container stays readable is played as it is.
+- **Wallpaper Engine scenes are experimental:** not every scene looks as it does in Wallpaper Engine, a heavy one may draw below 30 frames a second on integrated graphics, and `veil status` calls a scene a video.
 - **Not checked yet:** a real Hyprland session (the checks before the release), AMD cards, Intel's dmabuf path in a real session, other compositors, runs of more than ten minutes.
 
 ## Troubleshooting

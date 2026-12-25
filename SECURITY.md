@@ -34,13 +34,15 @@ A client cannot block the daemon or make it exit: requests have a time limit (2 
 - Videos are read and decoded by GStreamer and its plugins (C, and FFmpeg through `gst-libav`), inside the daemon's process and with the user's rights. A file made to exploit a bug in a demuxer or a decoder can therefore run code as the user, as it can in any media player. Bugs in those libraries belong to [GStreamer](https://gstreamer.freedesktop.org/security/) or [FFmpeg](https://ffmpeg.org/security.html); tell us too if veil should do something about them.
 - veil decides between image and video by the first 512 bytes of the file, and refuses directories, devices and pipes before a decoder sees them.
 
+**Wallpaper Engine scenes.** A scene is untrusted input too, and often comes from a stranger: its files are read by veil, its effect shaders are compiled by the graphics driver, and its scripts run on QuickJS (C), which is given no file or network access and has limits on memory, stack and time. All of this happens in a second process, so a crash does not take the daemon down, but **that process is not sandboxed**: a file made to exploit a bug in veil, QuickJS or the driver can run code as the user.
+
 **The compositor.** The Wayland compositor is trusted: it has veil's surface anyway. Hyprland's and sway's IPC sockets (in `$XDG_RUNTIME_DIR/hypr/` and at `$SWAYSOCK`) are read without blocking and with time limits, and an answer that cannot be parsed never ends the daemon.
 
 **The environment.** Whoever sets the daemon's environment can run code as the user (GStreamer loads plugins from `GST_PLUGIN_PATH`, for instance), so it is trusted, as for any program. The same goes for the configuration file, which is read once at start-up.
 
 **What veil writes.** The state file (`$XDG_STATE_HOME/veil/state.json`) is written with mode `0600` in directories with mode `0700`, to a temporary file that is renamed over it. The control socket and its lock file have mode `0600`. Desktop notifications go over the session bus, and may contain the paths of wallpapers.
 
-**The code.** `unsafe` is allowed in one module, `engine::video` (`src/engine/video.rs` and `src/engine/video/`), and the compiler refuses it everywhere else. That module subclasses a GStreamer element (veil's own video sink), and the `glib` macros that do it expand to `unsafe` code; its own `unsafe` is one block, in `src/engine/video/sink.rs`, that borrows the file descriptor of a frame's dmabuf from GStreamer, with the reason next to it (clippy refuses an `unsafe` block without one). A panic ends the daemon (the release build aborts) instead of leaving it in a broken state.
+**The code.** `unsafe` is allowed in `engine::video` (`src/engine/video.rs` and `src/engine/video/`) and in the two modules of the scene renderer that call EGL, OpenGL and GBM (`crates/scene/src/render.rs` and `link.rs`), and the compiler refuses it everywhere else. `engine::video` subclasses a GStreamer element (veil's own video sink), and the `glib` macros that do it expand to `unsafe` code; its own `unsafe` is one block, in `src/engine/video/sink.rs`, that borrows the file descriptor of a frame's dmabuf from GStreamer, with the reason next to it (clippy refuses an `unsafe` block without one). A panic ends the daemon (the release build aborts) instead of leaving it in a broken state.
 
 ## What is in scope
 

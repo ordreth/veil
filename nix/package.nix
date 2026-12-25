@@ -10,6 +10,9 @@
   wayland,
   wayland-protocols,
   libxkbcommon,
+  libgbm,
+  libglvnd,
+  fontconfig,
   gst_all_1,
 }:
 
@@ -69,6 +72,7 @@ rustPlatform.buildRustPackage {
     wayland
     wayland-protocols
     libxkbcommon
+    libgbm
   ]
   ++ gstPlugins;
 
@@ -117,10 +121,14 @@ rustPlatform.buildRustPackage {
   # threads of a torn-down video pipeline freed in arenas of their own, and
   # more arenas keep more; with one the memory stays flat over video
   # switches, and playback costs the same (docs/known-issues.md, entry 3).
+  # Wallpaper Engine scenes load libEGL at run time, and ask fontconfig's
+  # `fc-match` for the fonts of their text.
   postFixup = ''
+    patchelf --add-rpath ${lib.makeLibraryPath [ libglvnd ]} $out/bin/veil
     wrapProgram $out/bin/veil \
       --prefix GST_PLUGIN_SYSTEM_PATH_1_0 : "${gstPluginPath}" \
       --set-default MALLOC_ARENA_MAX 1 \
+      --suffix PATH : ${lib.getBin fontconfig}/bin \
       --run 'if [ -z "''${GST_REGISTRY_1_0-}''${GST_REGISTRY-}" ]; then export GST_REGISTRY_1_0="''${XDG_CACHE_HOME:-$HOME/.cache}/veil/gstreamer-registry.bin"; fi'
   '';
 

@@ -142,7 +142,7 @@
               cargo-about
             ];
 
-            # libgbm and, at run time, libEGL: the `scenes` feature.
+            # libgbm and, at run time, libEGL: Wallpaper Engine scenes.
             buildInputs = veil.buildInputs ++ [ pkgs.libgbm ];
 
             shellHook = ''

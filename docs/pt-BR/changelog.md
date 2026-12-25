@@ -4,14 +4,24 @@ description: "O que muda para os usuários, lançamento a lançamento."
 group: "Project"
 order: 11
 source: "CHANGELOG.md"
-source_hash: "cd21c38550253f14ad33fda2741731ac38e10264f12de3b086520e00d49ad570"
+source_hash: "76e78399318f4020edf9d170dafaadbc3cb83f09237d9f6f25476e6cc00d169e"
 ---
 
 Toda mudança que um usuário do veil pode perceber é registrada aqui. O formato segue o [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), e o veil usa o [versionamento semântico](https://semver.org/spec/v2.0.0.html) a partir da 1.0. O que conta como interface do veil para o número da versão: a linha de comando (comandos, flags, valores, o que o `--json` imprime), os códigos de saída, o protocolo do socket de controle ([`docs/ipc.md`](/apps/veil/docs/ipc)), as chaves do arquivo de configuração ([`docs/configuration.md`](/apps/veil/docs/configuration)) e o arquivo de estado.
 
-O veil 1.0.0-beta.1 foi o primeiro lançamento, um beta, e o 1.0.0-beta.2 o segundo. As limitações conhecidas e deixadas em aberto de propósito estão em [`docs/known-issues.md`](/apps/veil/docs/known-issues); as do primeiro lançamento são listadas ao fim da seção dele.
+O veil 1.0.0-beta.1 foi o primeiro lançamento, um beta, e o 1.0.0-beta.2 e o 1.0.0-beta.3 vieram depois. As limitações conhecidas e deixadas em aberto de propósito estão em [`docs/known-issues.md`](/apps/veil/docs/known-issues); as do primeiro lançamento são listadas ao fim da seção dele.
 
 ## [Não lançado]
+
+## [1.0.0-beta.3] - 2026-12-25
+
+### Adicionado
+
+- Cenas 2D do Wallpaper Engine, experimental: `veil set --input caminho/para/scene.pkg` exibe uma cena com suas camadas, efeitos, partículas, puppets em movimento, textos e scripts, a até 30 quadros por segundo. As cenas são desenhadas por um processo próprio do veil, então uma falha grave do driver gráfico não derruba o daemon; esse processo não roda em sandbox. A maioria das cenas precisa da pasta `assets` da sua própria cópia do Wallpaper Engine. Não são desenhados ou não estão prontos: som e efeitos que reagem ao áudio, o mouse, informações do reprodutor de mídia, propriedades do usuário e linhas do tempo; o `veil status` chama uma cena de vídeo.
+
+### Alterado
+
+- O veil agora precisa da `libgbm` para iniciar e, para cenas, da `libEGL` e do `fc-match` do fontconfig. O pacote Nix os traz; com um tarball de lançamento, instale-os pela sua distribuição (o README lista os pacotes).
 
 ### Corrigido
 
@@ -81,5 +91,7 @@ O veil 1.0.0-beta.1 foi o primeiro lançamento, um beta, e o 1.0.0-beta.2 o segu
 - Com o binário pré-compilado em um GStreamer anterior à 1.26 (Debian 12, Ubuntu 22.04 e 24.04), GIFs animados ficam parados ou não iniciam, por causa do demuxer de GIF do GStreamer (no Debian 12 ele também mantém um núcleo de CPU ocupado); convertidos para vídeo, eles são reproduzidos. No Ubuntu 24.04, vídeos 1080p mostraram apenas parte dos seus quadros em um sway headless (problema conhecido 8).
 - Tudo até agora foi verificado em um sway headless com uma placa NVIDIA; as verificações em uma sessão real do Hyprland e em placas Intel e AMD ainda estão por fazer.
 
-[Não lançado]: https://github.com/ordreth/veil/compare/v1.0.0-beta.1...HEAD
+[Não lançado]: https://github.com/ordreth/veil/compare/v1.0.0-beta.3...HEAD
+[1.0.0-beta.3]: https://github.com/ordreth/veil/compare/v1.0.0-beta.2...v1.0.0-beta.3
+[1.0.0-beta.2]: https://github.com/ordreth/veil/compare/v1.0.0-beta.1...v1.0.0-beta.2
 [1.0.0-beta.1]: https://github.com/ordreth/veil/releases/tag/v1.0.0-beta.1

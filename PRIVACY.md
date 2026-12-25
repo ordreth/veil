@@ -27,6 +27,9 @@ repository, releases and discussions, has its own.
   compositor's IPC (which monitor shows a fullscreen window, which windows cover it, which workspace is shown) to
   pause a video nobody can see. It keeps none of it once the decision is made.
 
+- **For a Wallpaper Engine scene**, the `assets` folder of your copy of Wallpaper Engine in your Steam library, and
+  your system's fonts, which veil finds with `fc-match`. The scripts of a scene cannot read files or use the network.
+
 ## What veil writes on your computer
 
 | What | Where | What it holds |

@@ -18,7 +18,7 @@ pkgs.mkShell {
     cargo-about
   ];
 
-  # libgbm and, at run time, libEGL: the `scenes` feature.
+  # libgbm and, at run time, libEGL: Wallpaper Engine scenes.
   buildInputs = veil.buildInputs ++ [ pkgs.libgbm ];
 
   # The headless sway, the screenshot and client tools the tests drive, what

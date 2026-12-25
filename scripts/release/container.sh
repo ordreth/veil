@@ -14,7 +14,7 @@ set -euo pipefail
 
 export DEBIAN_FRONTEND=noninteractive
 packages=(
-  pkg-config libwayland-dev libxkbcommon-dev
+  pkg-config libwayland-dev libxkbcommon-dev libgbm-dev
   libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
 )
 if [[ $VEIL_TESTS == 1 ]]; then

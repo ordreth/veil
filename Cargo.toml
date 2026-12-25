@@ -4,7 +4,7 @@ members = ["crates/scene"]
 
 [package]
 name = "veil"
-version = "1.0.0-beta.3-dev"
+version = "1.0.0-beta.3"
 edition = "2021"
 # The oldest Rust veil builds with: `notify-rust` 4.18 needs 1.89. CI checks
 # it (`nix develop .#msrv`, which reads this field).
@@ -28,12 +28,13 @@ name = "veil"
 path = "src/main.rs"
 
 [features]
-# Wallpaper Engine scenes, unfinished: off by default. Needs libgbm to build,
-# and libEGL and a GPU to run.
+default = ["scenes"]
+# Wallpaper Engine scenes. Needs libgbm to build and run, and libEGL and a GPU
+# to show one.
 scenes = ["dep:veil-scene"]
 
 [dependencies]
-veil-scene = { path = "crates/scene", features = ["screen"], optional = true }
+veil-scene = { path = "crates/scene", version = "0.0.0", features = ["screen"], optional = true }
 smithay-client-toolkit = "0.19"
 wayland-client = { version = "0.31", features = ["system"] }
 gstreamer = "0.22"
