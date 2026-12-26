@@ -1,4 +1,4 @@
-//! Wallpaper Engine 2D scenes: the file formats, what a scene draws, and a
+//! 2D scene packages: the file formats, what a scene draws, and a
 //! renderer for it. Every input is a downloaded file and is not trusted.
 
 pub mod effect;

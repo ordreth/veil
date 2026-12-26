@@ -1,4 +1,4 @@
-//! A Wallpaper Engine scene: drawn by a child process (`veil_scene::link`)
+//! A scene package: drawn by a child process (`veil_scene::link`)
 //! into dmabufs that a video plane shows. A thread per surface talks to the
 //! child, so nothing the child or the GPU does can block the event loop. A
 //! still scene is drawn once; an animated one while it plays and the

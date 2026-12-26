@@ -29,7 +29,7 @@ path = "src/main.rs"
 
 [features]
 default = ["scenes"]
-# Wallpaper Engine scenes. Needs libgbm to build and run, and libEGL and a GPU
+# 2D scene packages. Needs libgbm to build and run, and libEGL and a GPU
 # to show one.
 scenes = ["dep:veil-scene"]
 

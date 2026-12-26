@@ -15,17 +15,17 @@ O veil 1.0.0-beta.1 foi o primeiro lançamento, um beta, e o 1.0.0-beta.2 e o 1.
 
 ### Alterado
 
-- Os termos dizem que você é responsável pelos arquivos que exibe com o veil, que as cenas e a pasta `assets` do Wallpaper Engine pertencem aos seus donos e têm termos próprios, e que o veil não é afiliado ao Wallpaper Engine nem ao Steam.
+- Os termos dizem que você é responsável pelos arquivos que exibe com o veil, e que os pacotes de cena pertencem aos seus donos e têm termos próprios.
 
 ### Segurança
 
-- Uma textura de uma cena do Wallpaper Engine pode ocupar, descompactada, no máximo 1 GiB no total: um arquivo pequeno feito para isso podia tomar toda a memória da máquina.
+- Uma textura de um pacote de cena pode ocupar, descompactada, no máximo 1 GiB no total: um arquivo pequeno feito para isso podia tomar toda a memória da máquina.
 
 ## [1.0.0-beta.3] - 2026-12-25
 
 ### Adicionado
 
-- Cenas 2D do Wallpaper Engine, experimental: `veil set --input caminho/para/scene.pkg` exibe uma cena com suas camadas, efeitos, partículas, puppets em movimento, textos e scripts, a até 30 quadros por segundo. As cenas são desenhadas por um processo próprio do veil, então uma falha grave do driver gráfico não derruba o daemon; esse processo não roda em sandbox. A maioria das cenas precisa da pasta `assets` da sua própria cópia do Wallpaper Engine. Não são desenhados ou não estão prontos: som e efeitos que reagem ao áudio, o mouse, informações do reprodutor de mídia, propriedades do usuário e linhas do tempo; o `veil status` chama uma cena de vídeo.
+- Pacotes de cena 2D, experimental: `veil set --input caminho/para/scene.pkg` exibe uma cena com suas camadas, efeitos, partículas, puppets em movimento, textos e scripts, a até 30 quadros por segundo. As cenas são desenhadas por um processo próprio do veil, então uma falha grave do driver gráfico não derruba o daemon; esse processo não roda em sandbox. A maioria das cenas precisa da pasta `assets` da sua própria cópia do programa para o qual foram feitas. Não são desenhados ou não estão prontos: som e efeitos que reagem ao áudio, o mouse, informações do reprodutor de mídia, propriedades do usuário e linhas do tempo; o `veil status` chama uma cena de vídeo.
 
 ### Alterado
 

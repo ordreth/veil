@@ -8,17 +8,17 @@ veil 1.0.0-beta.1 was the first release, a beta, and 1.0.0-beta.2 and 1.0.0-beta
 
 ### Changed
 
-- The terms say that you are responsible for the files you show with veil, that Wallpaper Engine scenes and `assets` belong to their owners and have their own terms, and that veil is not affiliated with Wallpaper Engine or Steam.
+- The terms say that you are responsible for the files you show with veil, and that scene packages belong to their owners and have their own terms.
 
 ### Security
 
-- A texture of a Wallpaper Engine scene may unpack to at most 1 GiB in all: a small file made for it could take all the memory of the machine.
+- A texture of a scene package may unpack to at most 1 GiB in all: a small file made for it could take all the memory of the machine.
 
 ## [1.0.0-beta.3] - 2026-12-25
 
 ### Added
 
-- Wallpaper Engine 2D scenes, experimental: `veil set --input path/to/scene.pkg` shows a scene with its layers, effects, particles, moving puppets, text and scripts, at up to 30 frames a second. Scenes are drawn by a process of veil's own, so a crash of the graphics driver does not take the daemon down; that process is not sandboxed. Most scenes need the `assets` folder of your own copy of Wallpaper Engine. Not drawn or not done: sound and audio-reactive effects, the mouse, media-player information, user properties and timelines; `veil status` calls a scene a video.
+- 2D scene packages, experimental: `veil set --input path/to/scene.pkg` shows a scene with its layers, effects, particles, moving puppets, text and scripts, at up to 30 frames a second. Scenes are drawn by a process of veil's own, so a crash of the graphics driver does not take the daemon down; that process is not sandboxed. Most scenes need the `assets` folder of your own copy of the program they were made for. Not drawn or not done: sound and audio-reactive effects, the mouse, media-player information, user properties and timelines; `veil status` calls a scene a video.
 
 ### Changed
 

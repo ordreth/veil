@@ -135,7 +135,7 @@ fn load_pass(
         let file = format!("{name}.{extension}");
         let source = header(&file).ok_or_else(|| {
             Error::Unsupported(format!(
-                "{file} is missing (it is in Wallpaper Engine's assets)"
+                "{file} is missing (it is in the assets of the program the scene was made for)"
             ))
         })?;
         shader::expand(&source, &header)

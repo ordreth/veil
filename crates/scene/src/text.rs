@@ -132,7 +132,7 @@ impl Writer {
         pixels
     }
 
-    /// Wallpaper Engine's point size is at 300 dots an inch.
+    /// The format's point size is at 300 dots an inch.
     fn em(&self) -> f32 {
         (self.style.pointsize * 300.0 / 72.0).clamp(1.0, 1000.0)
     }

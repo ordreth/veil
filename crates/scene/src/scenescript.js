@@ -1,4 +1,4 @@
-// What a scene's scripts see: the part of Wallpaper Engine's SceneScript that
+// What a scene's scripts see: the part of the format's SceneScript that
 // sets what is on screen. There is no sound, pointer or media player, and no
 // timeline animation: those parts answer and do nothing.
 'use strict';

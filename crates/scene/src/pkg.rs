@@ -66,7 +66,7 @@ impl Package {
     }
 }
 
-/// Wallpaper Engine's `assets`: the directory in `VEIL_WE_ASSETS`, or the one
+/// The original program's `assets`: the directory in `VEIL_WE_ASSETS`, or the one
 /// of the Steam library `scene` is in, or of the user's own Steam.
 pub fn find_assets(scene: &Path) -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("VEIL_WE_ASSETS") {

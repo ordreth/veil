@@ -1,5 +1,5 @@
 //! Particle systems: what their files say, and where their particles are at a
-//! time of the scene. Wallpaper Engine's own behaviour is not documented: the
+//! time of the scene. The original program's behaviour is not documented: the
 //! defaults and the motions here follow its presets and the samples' previews.
 
 use std::f32::consts::{PI, TAU};

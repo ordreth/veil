@@ -1,4 +1,4 @@
-//! Wallpaper Engine's shaders are GLSL written as if for HLSL: names of its own
+//! A scene's shaders are GLSL written as if for HLSL: names of its own
 //! for some functions, loose number types, and `#if` switches ("combos") and
 //! uniform defaults declared in comments. This turns them into GLSL ES.
 
@@ -76,7 +76,7 @@ pub fn expand(source: &str, read: &dyn Fn(&str) -> Option<String>) -> Result<Str
                 if seen.insert(name.into()) {
                     let header = read(name).ok_or_else(|| {
                         Error::Unsupported(format!(
-                            "{name} is missing (it is in Wallpaper Engine's assets)"
+                            "{name} is missing (it is in the assets of the program the scene was made for)"
                         ))
                     })?;
                     if depth == DEPTH {

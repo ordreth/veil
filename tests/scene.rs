@@ -1,4 +1,4 @@
-//! Wallpaper Engine scenes (the `scenes` feature) in a headless sway on a
+//! Scene packages (the `scenes` feature) in a headless sway on a
 //! GPU, with scene files made here. CI has no GPU, so they are ignored:
 //!
 //! ```text

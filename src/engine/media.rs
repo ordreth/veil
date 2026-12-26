@@ -48,7 +48,7 @@ const VIDEO_EXTENSIONS: &[&str] = &[
 pub enum MediaKind {
     Image,
     Video,
-    /// A Wallpaper Engine scene package.
+    /// A scene package.
     #[cfg(feature = "scenes")]
     Scene,
 }
@@ -62,7 +62,7 @@ pub enum Content {
     UnsupportedImage(&'static str),
     /// A video container, by its name for the log.
     Video(&'static str),
-    /// A Wallpaper Engine scene package.
+    /// A scene package.
     #[cfg(feature = "scenes")]
     Scene,
     /// Nothing this module knows.
@@ -269,7 +269,7 @@ pub fn detect(path: &Path) -> Result<MediaKind, VeilError> {
         }
         #[cfg(feature = "scenes")]
         Content::Scene => {
-            tracing::debug!("'{name}' is a Wallpaper Engine scene by its content");
+            tracing::debug!("'{name}' is a scene package by its content");
             return Ok(MediaKind::Scene);
         }
         Content::Unknown => {
