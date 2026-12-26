@@ -4,7 +4,7 @@ description: "O que o veil lê e escreve no seu computador, e que nada sai dele.
 group: "Legal"
 order: 14
 source: "PRIVACY.md"
-source_hash: "5734a5ab18484eb516a2c281bd63268146e6b8ebae0a90997d17499a51606d31"
+source_hash: "11bf9e883a4f288bd694b9b1101bc8de6da5a199f209174ddcd10b3009c21604"
 ---
 
 **veil** · vale para o veil 1.0.0-beta.1 e posteriores · última atualização em 2026-12-26

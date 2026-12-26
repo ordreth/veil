@@ -4,7 +4,7 @@ description: "Binários pré-compilados, Nix e NixOS, compilação a partir do c
 group: "Start"
 order: 1
 source: "README.md"
-source_hash: "76477dc0eae1b39593ce4e26e926c8dffb4ba06d1d0b6a0b93afba9cec2db392"
+source_hash: "8af4d1ef4ff9df8e74d2445b930d1d719640c8065783e230b19b7f4f6298b194"
 ---
 
 O veil precisa de um compositor Wayland com `wlr-layer-shell` e do GStreamer 1.x, com os conjuntos de plugins `base`, `good`, `bad` e `libav`, em tempo de execução (os decodificadores por hardware estão em `bad`). `XDG_RUNTIME_DIR` deve estar definido, como em qualquer sessão de desktop.

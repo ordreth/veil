@@ -4,7 +4,7 @@ description: "PolyForm Strict License 1.0.0 com permissões adicionais: de uso g
 group: "Legal"
 order: 15
 source: "ADDITIONAL-PERMISSIONS.md"
-source_hash: "a5c31bc150b35b83ceb6d52ae2217b61338e2e7f1bb07a600d914c0693f18101"
+source_hash: "ee93a7e59674ae7dbe59f25c1d45ff7f4f402889d076bcfe40ec0cfa0437e452"
 ---
 
 > Tradução para conveniência. Os textos que valem são os originais em inglês, `ADDITIONAL-PERMISSIONS.md` e `LICENSE` no repositório do veil; se esta tradução divergir deles, prevalece o inglês.
