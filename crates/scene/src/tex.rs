@@ -9,6 +9,8 @@ use crate::{malformed, Error, Reader};
 
 /// Larger than any GPU takes a texture.
 const MAX_SIDE: u32 = 16384;
+/// Of one texture's pictures together: a small file can unpack to far more.
+const MOST_BYTES: usize = 1 << 30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
@@ -66,6 +68,10 @@ pub struct Texture {
 }
 
 pub fn parse(data: &[u8]) -> Result<Texture, Error> {
+    within(data, MOST_BYTES)
+}
+
+fn within(data: &[u8], mut room: usize) -> Result<Texture, Error> {
     let mut r = Reader::new(data);
     r.tag("TEXV")?;
     r.tag("TEXI")?;
@@ -112,7 +118,11 @@ pub fn parse(data: &[u8]) -> Result<Texture, Error> {
             }
             largest = Some(mip(format, encoded, w, h, lz4.then_some(unpacked), bytes)?);
         }
-        images.push(largest.ok_or_else(|| malformed("a texture image without mips"))?);
+        let image: Image = largest.ok_or_else(|| malformed("a texture image without mips"))?;
+        room = room
+            .checked_sub(image.data.len())
+            .ok_or_else(|| malformed("a texture too large to unpack"))?;
+        images.push(image);
     }
     let first = images
         .first()
@@ -212,4 +222,26 @@ fn decode(data: &[u8]) -> Result<Image, Error> {
         height: rgba.height(),
         data: rgba.into_raw(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::within;
+
+    #[test]
+    fn the_pictures_of_a_texture_share_one_limit() {
+        let words = |out: &mut Vec<u8>, values: &[u32]| {
+            out.extend(values.iter().flat_map(|v| v.to_le_bytes()));
+        };
+        let mut texture = b"TEXV0005\0TEXI0001\0".to_vec();
+        words(&mut texture, &[0, 0, 1, 1, 1, 1, 0]);
+        texture.extend_from_slice(b"TEXB0001\0");
+        words(&mut texture, &[2]);
+        for _ in 0..2 {
+            // One mip of 1x1, four bytes.
+            words(&mut texture, &[1, 1, 1, 4, 0]);
+        }
+        assert!(within(&texture, 8).is_ok());
+        assert!(within(&texture, 7).is_err());
+    }
 }
