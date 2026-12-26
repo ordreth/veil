@@ -4,7 +4,7 @@ description: "Como o veil é medido, e todos os números até agora."
 group: "Reference"
 order: 7
 source: "docs/measurements.md"
-source_hash: "ff7dfdfb6c6687f0ca9f79428bfe9df89e1de2501a6ee9d6a2e4c82ccaaaa031"
+source_hash: "5d15157f10ebf5d89b29d09be194286fde31f01518b07c577072283d90793dcb"
 ---
 
 Quanto o daemon custa enquanto exibe um papel de parede, medido com `scripts/bench/`. As metas de desempenho do README são verificadas contra estes números (menos de 1% de CPU para vídeo, 0% para imagens estáticas, nenhum crescimento); onde não são atingidas, este arquivo diz isso. Só contam os números dos scripts ([`testing.md`](https://github.com/ordreth/veil/blob/stable/docs/testing.md), "Numbers"); os poucos mais antigos medidos de outro jeito estão marcados como tais e mantidos como histórico.

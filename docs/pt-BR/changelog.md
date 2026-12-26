@@ -4,7 +4,7 @@ description: "O que muda para os usuários, lançamento a lançamento."
 group: "Project"
 order: 11
 source: "CHANGELOG.md"
-source_hash: "76e78399318f4020edf9d170dafaadbc3cb83f09237d9f6f25476e6cc00d169e"
+source_hash: "32f58213c8d23a118c4fb44483337da1de3e47988344172287f44cb2070a9c6c"
 ---
 
 Toda mudança que um usuário do veil pode perceber é registrada aqui. O formato segue o [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), e o veil usa o [versionamento semântico](https://semver.org/spec/v2.0.0.html) a partir da 1.0. O que conta como interface do veil para o número da versão: a linha de comando (comandos, flags, valores, o que o `--json` imprime), os códigos de saída, o protocolo do socket de controle ([`docs/ipc.md`](/apps/veil/docs/ipc)), as chaves do arquivo de configuração ([`docs/configuration.md`](/apps/veil/docs/configuration)) e o arquivo de estado.
@@ -12,6 +12,14 @@ Toda mudança que um usuário do veil pode perceber é registrada aqui. O format
 O veil 1.0.0-beta.1 foi o primeiro lançamento, um beta, e o 1.0.0-beta.2 e o 1.0.0-beta.3 vieram depois. As limitações conhecidas e deixadas em aberto de propósito estão em [`docs/known-issues.md`](/apps/veil/docs/known-issues); as do primeiro lançamento são listadas ao fim da seção dele.
 
 ## [Não lançado]
+
+### Alterado
+
+- Os termos dizem que você é responsável pelos arquivos que exibe com o veil, que as cenas e a pasta `assets` do Wallpaper Engine pertencem aos seus donos e têm termos próprios, e que o veil não é afiliado ao Wallpaper Engine nem ao Steam.
+
+### Segurança
+
+- Uma textura de uma cena do Wallpaper Engine pode ocupar, descompactada, no máximo 1 GiB no total: um arquivo pequeno feito para isso podia tomar toda a memória da máquina.
 
 ## [1.0.0-beta.3] - 2026-12-25
 

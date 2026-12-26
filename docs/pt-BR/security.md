@@ -4,7 +4,7 @@ description: "Como relatar um problema de segurança e o que o veil faz a respei
 group: "Legal"
 order: 16
 source: "SECURITY.md"
-source_hash: "da13ce0248791a485db04678487e972d72c61ff19995b6f9ec527891dddbf8ca"
+source_hash: "36e6ac3347b098254dcc7f24ffe914dd0e04f58033914bda6c1cc8a7a78b44be"
 ---
 
 ## Relatar uma vulnerabilidade
@@ -41,7 +41,7 @@ Um cliente não pode bloquear o daemon nem fazê-lo terminar: as requisições t
 - Os vídeos são lidos e decodificados pelo GStreamer e seus plugins (C, e o FFmpeg por meio do `gst-libav`), dentro do processo do daemon e com os direitos do usuário. Um arquivo feito para explorar um bug em um demuxer ou em um decodificador pode, portanto, executar código como o usuário, como pode em qualquer reprodutor de mídia. Os bugs dessas bibliotecas pertencem ao [GStreamer](https://gstreamer.freedesktop.org/security/) ou ao [FFmpeg](https://ffmpeg.org/security.html); avise-nos também se o veil deve fazer algo a respeito deles.
 - O veil decide entre imagem e vídeo pelos primeiros 512 bytes do arquivo e recusa diretórios, dispositivos e pipes antes que um decodificador os veja.
 
-**Cenas do Wallpaper Engine.** Uma cena também é uma entrada não confiável, e muitas vezes vem de um estranho: os arquivos dela são lidos pelo veil, os shaders dos efeitos são compilados pelo driver gráfico e os scripts rodam no QuickJS (C), que não recebe acesso a arquivos nem à rede e tem limites de memória, pilha e tempo. Tudo isso acontece em um segundo processo, então uma falha grave não derruba o daemon, mas **esse processo não roda em sandbox**: um arquivo feito para explorar um bug no veil, no QuickJS ou no driver pode executar código como o usuário.
+**Cenas do Wallpaper Engine.** Uma cena também é uma entrada não confiável, e muitas vezes vem de um estranho: os arquivos dela são lidos pelo veil, os shaders dos efeitos são compilados pelo driver gráfico e os scripts rodam no QuickJS (C), que não recebe acesso a arquivos nem à rede e tem limites de memória, pilha e tempo. Tudo isso acontece em um segundo processo, então uma falha grave não derruba o daemon, mas **esse processo não roda em sandbox**: um arquivo feito para explorar um bug no veil, no QuickJS ou no driver pode executar código como o usuário. Use somente cenas em que você confia.
 
 **O compositor.** O compositor Wayland é confiável: ele tem a superfície do veil de qualquer modo. Os sockets de IPC do Hyprland e do sway (em `$XDG_RUNTIME_DIR/hypr/` e em `$SWAYSOCK`) são lidos sem bloquear e com limites de tempo, e uma resposta que não pode ser interpretada nunca encerra o daemon.
 
@@ -55,4 +55,4 @@ Um cliente não pode bloquear o daemon nem fazê-lo terminar: as requisições t
 
 Relate de forma privada qualquer coisa que permita a alguém fazer o que o usuário não permitiu: um processo de outro usuário fazendo o daemon fazer qualquer coisa, um arquivo que o veil escreve sendo legível por outro usuário ou escrito em outro lugar, uma requisição ou uma resposta do compositor que corrompe a memória ou executa código, uma imagem que contorna os limites de tamanho.
 
-Não é uma vulnerabilidade: o que os processos do próprio usuário podem fazer pelo socket (acima) e, na 1.0.0-beta.1, a falha grave do problema conhecido 1 (uma mudança de monitor enquanto um vídeo é reproduzido, [`docs/known-issues.md`](/apps/veil/docs/known-issues); corrigida no `main`). Uma falha grave ou um travamento causado por uma requisição malformada ou por uma resposta do compositor que não faz nada do que foi dito acima é um bug: relate-o no [Discussions, categoria "Reports"](https://github.com/ordreth/veil/discussions/categories/reports).
+Não é uma vulnerabilidade: o que os processos do próprio usuário podem fazer pelo socket (acima) e, na 1.0.0-beta.1, a falha grave do problema conhecido 1 (uma mudança de monitor enquanto um vídeo é reproduzido, [`docs/known-issues.md`](/apps/veil/docs/known-issues); corrigida na 1.0.0-beta.2). Uma falha grave ou um travamento causado por uma requisição malformada ou por uma resposta do compositor que não faz nada do que foi dito acima é um bug: relate-o no [Discussions, categoria "Reports"](https://github.com/ordreth/veil/discussions/categories/reports).

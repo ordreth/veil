@@ -4,7 +4,7 @@ description: "O que o veil não consegue corrigir hoje, e por quê."
 group: "Reference"
 order: 9
 source: "docs/known-issues.md"
-source_hash: "2771f905064739ee2ba9fb66ae6e8278f10ee2ac749eef438511763e055283af"
+source_hash: "1ee4e2de984c49aaaa9d8a6a3aea761a8ee74fa47ca55d30c13060d0c966ed64"
 ---
 
 Este arquivo registra problemas que o veil não consegue (ou deliberadamente não quer) resolver hoje, o que foi medido, quais opções foram consideradas e o que foi decidido. Ele existe para que quem voltar a um destes problemas mais tarde não precise redescobri-lo.

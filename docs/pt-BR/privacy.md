@@ -4,10 +4,10 @@ description: "O que o veil lê e escreve no seu computador, e que nada sai dele.
 group: "Legal"
 order: 14
 source: "PRIVACY.md"
-source_hash: "cd55f7bf6693bfd9d26b9a61e03a46dbd872109a6bcb320a12105bd89a3fd198"
+source_hash: "f6ee592251045f038d559ab19eeb5b93e805ba10687b993e557cef7f78624ed0"
 ---
 
-**veil** · vale para o veil 1.0.0-beta.1 e posteriores · última atualização em 2026-11-27
+**veil** · vale para o veil 1.0.0-beta.1 e posteriores · última atualização em 2026-12-26
 
 > Qualquer coisa aqui que o código do veil não confirme é um bug: avise-nos em contact@ordreth.com.
 

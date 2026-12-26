@@ -6,6 +6,14 @@ veil 1.0.0-beta.1 was the first release, a beta, and 1.0.0-beta.2 and 1.0.0-beta
 
 ## [Unreleased]
 
+### Changed
+
+- The terms say that you are responsible for the files you show with veil, that Wallpaper Engine scenes and `assets` belong to their owners and have their own terms, and that veil is not affiliated with Wallpaper Engine or Steam.
+
+### Security
+
+- A texture of a Wallpaper Engine scene may unpack to at most 1 GiB in all: a small file made for it could take all the memory of the machine.
+
 ## [1.0.0-beta.3] - 2026-12-25
 
 ### Added

@@ -4,7 +4,7 @@ description: "PolyForm Strict License 1.0.0 com permissões adicionais: de uso g
 group: "Legal"
 order: 15
 source: "ADDITIONAL-PERMISSIONS.md"
-source_hash: "a1c839f407f809410183c1adc8591ed1e44149c7c85423a1847cbc1c05eebe6f"
+source_hash: "efef22969f7668e433a0a022947f5fdd4f64116c5e1933b16926decb8fe11480"
 ---
 
 > Tradução para conveniência. Os textos que valem são os originais em inglês, `ADDITIONAL-PERMISSIONS.md` e `LICENSE` no repositório do veil; se esta tradução divergir deles, prevalece o inglês.
@@ -34,6 +34,18 @@ Uso comercial, cópias modificadas, distribuição do código-fonte e qualquer o
 ## Mudanças
 
 O licenciante pode mudar a licença ou estas permissões para versões futuras. Os termos de uma versão já lançada continuam como foram lançados.
+
+## Os seus arquivos e o que outras pessoas criaram
+
+O veil exibe os arquivos que você indica. Ele não vem com papéis de parede e não baixa nenhum. Só você responde pelos arquivos que exibe com ele, inclusive por ter o direito de usá-los onde você mora e por respeitar os termos do lugar de onde vieram.
+
+**Cenas do Wallpaper Engine.** O veil consegue desenhar cenas feitas para o Wallpaper Engine. Uma cena pertence a quem a criou, e a pasta `assets` do Wallpaper Engine pertence aos donos dele; o veil não distribui nenhuma das duas. O Acordo de Assinatura do Steam e os termos do próprio Wallpaper Engine valem para elas e podem limitar o uso em outros programas: confira-os antes de usar uma cena com o veil. Não compartilhe cenas nem arquivos que você não tem o direito de compartilhar. Uma cena também traz scripts e shaders escritos por outra pessoa, e o processo que a desenha não roda em sandbox: use somente cenas em que você confia.
+
+**Nomes.** "Wallpaper Engine", "Steam" e "Steam Workshop" pertencem aos seus donos. O veil é um programa independente, que não é feito, endossado nem suportado por eles; usa esses nomes apenas para dizer o que consegue ler.
+
+**Se você acredita que o veil viola os seus direitos**, escreva para contact@ordreth.com dizendo o que e por quê. Vamos analisar prontamente e remover o que se mostrar infrator.
+
+Na máxima extensão permitida pela lei, o licenciante não se responsabiliza por perda, reclamação ou disputa que venha de um arquivo que você exibe com o veil.
 
 ---
 

@@ -4,7 +4,7 @@ description: "Iniciar o daemon, definir papéis de parede, os comandos de contro
 group: "Start"
 order: 2
 source: "README.md"
-source_hash: "70c3673ee61222c353340af3238b1ab8e0881b4bd6a1e67f1544cbccbb277f0b"
+source_hash: "eecd98950059f1a3aa603dcd75ba6d3846d071ed5ed4d5353197c71b5219e771"
 ---
 
 ## Iniciar o daemon
@@ -50,7 +50,7 @@ Um caminho que não existe, um diretório, um arquivo vazio e um arquivo que nã
 
 ## Cenas do Wallpaper Engine
 
-Uma cena é o arquivo `scene.pkg` de um papel de parede do Wallpaper Engine. Se o Steam o baixou, ele está em `steamapps/workshop/content/431960/<id>/`:
+Uma cena é o arquivo `scene.pkg` de um papel de parede do Wallpaper Engine. O veil não distribui nenhuma, e não é feito nem endossado pelo Wallpaper Engine ou pelo Steam. Uma cena pertence a quem a criou; cabe a você conferir se pode usá-la no veil, e [o que você exibe é responsabilidade sua](/apps/veil/terms#os-seus-arquivos-e-o-que-outras-pessoas-criaram). Se o Steam o baixou, ele está em `steamapps/workshop/content/431960/<id>/`:
 
 ```bash
 veil set --input ~/.local/share/Steam/steamapps/workshop/content/431960/<id>/scene.pkg

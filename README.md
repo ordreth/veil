@@ -82,7 +82,7 @@ veil needs a Wayland compositor with `wlr-layer-shell` and GStreamer 1.x with th
 Each [release](https://github.com/ordreth/veil/releases) has a tarball for x86_64 and one for aarch64 Linux, with the binary, the systemd user unit, the man pages, the shell completions, the documents and an install script, and `SHA256SUMS`:
 
 ```bash
-version=1.0.0    # the release you want
+version=1.0.0-beta.3    # the release you want
 tarball=veil-$version-$(uname -m)-unknown-linux-gnu.tar.gz
 curl -LO https://github.com/ordreth/veil/releases/download/v$version/$tarball
 curl -LO https://github.com/ordreth/veil/releases/download/v$version/SHA256SUMS
@@ -249,7 +249,7 @@ A path that does not exist, a directory, an empty file and a file that cannot be
 
 ### Wallpaper Engine scenes
 
-A scene is the `scene.pkg` file of a Wallpaper Engine wallpaper. If Steam has downloaded it, it is in `steamapps/workshop/content/431960/<id>/`:
+A scene is the `scene.pkg` file of a Wallpaper Engine wallpaper. veil ships none, and is not made or endorsed by Wallpaper Engine or Steam. A scene belongs to whoever made it; whether you may use it in veil is for you to check, and [what you show is your responsibility](ADDITIONAL-PERMISSIONS.md#your-files-and-things-made-by-others). If Steam has downloaded it, it is in `steamapps/workshop/content/431960/<id>/`:
 
 ```bash
 veil set --input ~/.local/share/Steam/steamapps/workshop/content/431960/<id>/scene.pkg
@@ -411,7 +411,7 @@ Start with `veil status` (what each monitor shows, and whether a video plays, wa
 
 ## Versions and branches
 
-Every release is a tag (`v1.0.0-beta.1`) with its tarballs on the [releases page](https://github.com/ordreth/veil/releases) and an entry in [`CHANGELOG.md`](CHANGELOG.md). The `stable` branch always points at the latest release: install from it ([Nix](#nix-and-nixos), [from source](#from-source)). `main` is where the work towards the next release happens; it passes the same automated tests, but it is not checked in a real session the way a release is, and its version ends in `-dev` (`1.0.0-beta.3-dev`) so that a report says which code it came from. The CHANGELOG's `[Unreleased]` section says what `main` has that the latest release has not.
+Every release is a tag (`v1.0.0-beta.1`) with its tarballs on the [releases page](https://github.com/ordreth/veil/releases) and an entry in [`CHANGELOG.md`](CHANGELOG.md). The `stable` branch always points at the latest release: install from it ([Nix](#nix-and-nixos), [from source](#from-source)). `main` is where the work towards the next release happens; it passes the same automated tests, but it is not checked in a real session the way a release is, and its version ends in `-dev` (`1.0.0-beta.4-dev`) so that a report says which code it came from. The CHANGELOG's `[Unreleased]` section says what `main` has that the latest release has not.
 
 ## Reporting problems
 

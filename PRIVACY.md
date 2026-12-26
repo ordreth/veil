@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**veil** · applies to veil 1.0.0-beta.1 and later · last updated 2026-11-27
+**veil** · applies to veil 1.0.0-beta.1 and later · last updated 2026-12-26
 
 > Anything here that veil's code does not back up is a bug: tell us at contact@ordreth.com.
 

@@ -4,7 +4,7 @@ description: "Binários pré-compilados, Nix e NixOS, compilação a partir do c
 group: "Start"
 order: 1
 source: "README.md"
-source_hash: "cfa1d6d72d2d2d70ec490beee7a7427dc539ecc108e3fc98a3c83628a166e5f3"
+source_hash: "1faa72bfaf2adc15265ecdf537dd83b738f0e9e5215f40dbe8057afc8332e9a5"
 ---
 
 O veil precisa de um compositor Wayland com `wlr-layer-shell` e do GStreamer 1.x, com os conjuntos de plugins `base`, `good`, `bad` e `libav`, em tempo de execução (os decodificadores por hardware estão em `bad`). `XDG_RUNTIME_DIR` deve estar definido, como em qualquer sessão de desktop.
@@ -14,7 +14,7 @@ O veil precisa de um compositor Wayland com `wlr-layer-shell` e do GStreamer 1.x
 Cada [lançamento](https://github.com/ordreth/veil/releases) tem um tarball para Linux x86_64 e outro para aarch64, com o binário, a unidade de usuário do systemd, as páginas de manual, o autocompletar do shell, os documentos e um script de instalação, além do `SHA256SUMS`:
 
 ```bash
-version=1.0.0    # the release you want
+version=1.0.0-beta.3    # the release you want
 tarball=veil-$version-$(uname -m)-unknown-linux-gnu.tar.gz
 curl -LO https://github.com/ordreth/veil/releases/download/v$version/$tarball
 curl -LO https://github.com/ordreth/veil/releases/download/v$version/SHA256SUMS

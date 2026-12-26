@@ -25,3 +25,15 @@ Commercial use, modified copies, distribution of the source code, and anything e
 ## Changes
 
 The licensor may change the license or these permissions for future versions. The terms of a version that was already released stay as they were released.
+
+## Your files, and things made by others
+
+veil shows the files you point it at. It comes with no wallpapers and downloads none. You alone are responsible for the files you show with it, including having the right to use them where you live and keeping the terms of the place you got them from.
+
+**Wallpaper Engine scenes.** veil can draw scenes made for Wallpaper Engine. A scene belongs to whoever made it, and Wallpaper Engine's `assets` folder belongs to its owners; veil ships neither. The Steam Subscriber Agreement and Wallpaper Engine's own terms apply to them and may limit their use in other programs: check them before you use a scene with veil. Do not share scenes or assets you have no right to share. A scene also carries scripts and shaders written by someone else, and the process that draws it is not sandboxed: use only scenes you trust.
+
+**Names.** "Wallpaper Engine", "Steam" and "Steam Workshop" belong to their owners. veil is an independent program, not made, endorsed or supported by them; it uses their names only to say what it can read.
+
+**If you believe veil infringes your rights**, write to contact@ordreth.com saying what and why. We will look at it promptly and remove what is shown to infringe.
+
+To the fullest extent the law allows, the licensor is not responsible for any loss, claim or dispute that comes from a file you show with veil.
