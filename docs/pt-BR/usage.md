@@ -4,7 +4,7 @@ description: "Iniciar o daemon, definir papéis de parede, os comandos de contro
 group: "Start"
 order: 2
 source: "README.md"
-source_hash: "eecd98950059f1a3aa603dcd75ba6d3846d071ed5ed4d5353197c71b5219e771"
+source_hash: "70c3673ee61222c353340af3238b1ab8e0881b4bd6a1e67f1544cbccbb277f0b"
 ---
 
 ## Iniciar o daemon

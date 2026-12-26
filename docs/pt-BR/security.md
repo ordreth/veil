@@ -4,7 +4,7 @@ description: "Como relatar um problema de segurança e o que o veil faz a respei
 group: "Legal"
 order: 16
 source: "SECURITY.md"
-source_hash: "36e6ac3347b098254dcc7f24ffe914dd0e04f58033914bda6c1cc8a7a78b44be"
+source_hash: "f12bae613ca2e6c94da10c5927e35ea8270fb81905f90bf255595c12ac5fa02d"
 ---
 
 ## Relatar uma vulnerabilidade

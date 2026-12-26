@@ -4,7 +4,7 @@ description: "O que muda para os usuários, lançamento a lançamento."
 group: "Project"
 order: 11
 source: "CHANGELOG.md"
-source_hash: "32f58213c8d23a118c4fb44483337da1de3e47988344172287f44cb2070a9c6c"
+source_hash: "52cd538c47e7a325e45c2cccd5b677643f99982e0b9357ed13436c51967cd58b"
 ---
 
 Toda mudança que um usuário do veil pode perceber é registrada aqui. O formato segue o [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), e o veil usa o [versionamento semântico](https://semver.org/spec/v2.0.0.html) a partir da 1.0. O que conta como interface do veil para o número da versão: a linha de comando (comandos, flags, valores, o que o `--json` imprime), os códigos de saída, o protocolo do socket de controle ([`docs/ipc.md`](/apps/veil/docs/ipc)), as chaves do arquivo de configuração ([`docs/configuration.md`](/apps/veil/docs/configuration)) e o arquivo de estado.

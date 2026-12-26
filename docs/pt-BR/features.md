@@ -4,7 +4,7 @@ description: "O que é suportado, experimental, planejado ou sem suporte, recurs
 group: "Start"
 order: 3
 source: "README.md"
-source_hash: "62919c02ea3e782daf11f9ebeed2806c4255196fe5d2ff63189ffccbd40098a1"
+source_hash: "294334626649742f3eb37a4cbc521eaf6a9e12ad6cad3e286b97072327f0bd66"
 ---
 
 **Suportado** significa: implementado, e coberto por testes automatizados que executam o daemon em um compositor (um sway headless, no CI). **Experimental** significa que funciona, com uma limitação que convém conhecer, ou que ainda não foi verificado onde importa. Os recursos **planejados** vêm depois da 1.0.
