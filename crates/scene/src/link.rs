@@ -245,7 +245,7 @@ fn draw_for(socket: &mut UnixStream, node: &Path, path: &Path) -> Result<(), Err
         .map(|m| u64::from_le_bytes(*m))
         .collect();
 
-    let package = Package::parse(std::fs::read(path)?)?.with_assets(find_assets(path));
+    let package = Package::parse(std::fs::read(path)?)?.with_assets(find_assets());
     let scene = scene::load(&package)?;
     let file = std::fs::File::options().read(true).write(true).open(node)?;
     let device = Device::new(file)?;

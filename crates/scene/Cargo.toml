@@ -3,7 +3,7 @@ name = "veil-scene"
 version = "0.0.0"
 edition = "2021"
 rust-version = "1.89"
-description = "Reads and draws 2D scene packages"
+description = "Reads and draws 2D scenes"
 license-file = "../../LICENSE"
 publish = false
 

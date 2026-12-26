@@ -142,7 +142,7 @@
               cargo-about
             ];
 
-            # libgbm and, at run time, libEGL: scene packages.
+            # libgbm and, at run time, libEGL: scenes.
             buildInputs = veil.buildInputs ++ [ pkgs.libgbm ];
 
             shellHook = ''

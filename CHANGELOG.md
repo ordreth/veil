@@ -2,23 +2,26 @@
 
 Every change a user of veil can notice is recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and veil uses [semantic versioning](https://semver.org/spec/v2.0.0.html) from 1.0 on. What counts as veil's interface for the version number: the command line (commands, flags, values, what `--json` prints), the exit statuses, the control-socket protocol ([`docs/ipc.md`](docs/ipc.md)), the keys of the configuration file ([`docs/configuration.md`](docs/configuration.md)) and the state file.
 
-veil 1.0.0-beta.1 was the first release, a beta, and 1.0.0-beta.2 and 1.0.0-beta.3 followed. The limitations that are known and left open on purpose are in [`docs/known-issues.md`](docs/known-issues.md); those of the first release are listed at the end of its section.
+veil 1.0.0-beta.1 was the first release, a beta, and 1.0.0-beta.2, 1.0.0-beta.3 and 1.0.0-beta.4 followed. The limitations that are known and left open on purpose are in [`docs/known-issues.md`](docs/known-issues.md); those of the first release are listed at the end of its section.
 
 ## [Unreleased]
 
+## [1.0.0-beta.4] - 2026-12-26
+
 ### Changed
 
-- The terms say that you are responsible for the files you show with veil, and that scene packages belong to their owners and have their own terms.
+- The extra files of a scene are looked for in `~/.local/share/veil/scene-assets`, or in the folder `VEIL_SCENE_ASSETS` names, and nowhere else. If a scene showed all its parts with 1.0.0-beta.3, link your folder there.
+- The terms say that you are responsible for the files you show with veil, that scenes belong to their owners and have their own terms, and that Ordreth is the contact for any problem.
 
 ### Security
 
-- A texture of a scene package may unpack to at most 1 GiB in all: a small file made for it could take all the memory of the machine.
+- A texture of a scene may unpack to at most 1 GiB in all: a small file made for it could take all the memory of the machine.
 
 ## [1.0.0-beta.3] - 2026-12-25
 
 ### Added
 
-- 2D scene packages, experimental: `veil set --input path/to/scene.pkg` shows a scene with its layers, effects, particles, moving puppets, text and scripts, at up to 30 frames a second. Scenes are drawn by a process of veil's own, so a crash of the graphics driver does not take the daemon down; that process is not sandboxed. Most scenes need the `assets` folder of your own copy of the program they were made for. Not drawn or not done: sound and audio-reactive effects, the mouse, media-player information, user properties and timelines; `veil status` calls a scene a video.
+- 2D scenes, experimental: `veil set --input path/to/scene.pkg` shows a scene with its layers, effects, particles, moving puppets, text and scripts, at up to 30 frames a second. Scenes are drawn by a process of veil's own, so a crash of the graphics driver does not take the daemon down; that process is not sandboxed. Most scenes need extra files that veil does not ship. Not drawn or not done: sound and audio-reactive effects, the mouse, media-player information, user properties and timelines; `veil status` calls a scene a video.
 
 ### Changed
 
@@ -92,7 +95,8 @@ veil 1.0.0-beta.1 was the first release, a beta, and 1.0.0-beta.2 and 1.0.0-beta
 - With the prebuilt binary on a GStreamer older than 1.26 (Debian 12, Ubuntu 22.04 and 24.04), animated GIFs stand still or do not start, because of GStreamer's GIF demuxer (on Debian 12 it also keeps a CPU core busy); converted to a video they play. On Ubuntu 24.04, 1080p videos showed only part of their frames in a headless sway (known issue 8).
 - Everything so far was checked in a headless sway on an NVIDIA card; the checks in a real Hyprland session, and on Intel and AMD cards, are still to be done.
 
-[Unreleased]: https://github.com/ordreth/veil/compare/v1.0.0-beta.3...HEAD
+[Unreleased]: https://github.com/ordreth/veil/compare/v1.0.0-beta.4...HEAD
+[1.0.0-beta.4]: https://github.com/ordreth/veil/compare/v1.0.0-beta.3...v1.0.0-beta.4
 [1.0.0-beta.3]: https://github.com/ordreth/veil/compare/v1.0.0-beta.2...v1.0.0-beta.3
 [1.0.0-beta.2]: https://github.com/ordreth/veil/compare/v1.0.0-beta.1...v1.0.0-beta.2
 [1.0.0-beta.1]: https://github.com/ordreth/veil/releases/tag/v1.0.0-beta.1

@@ -14,7 +14,7 @@ O veil precisa de um compositor Wayland com `wlr-layer-shell` e do GStreamer 1.x
 Cada [lançamento](https://github.com/ordreth/veil/releases) tem um tarball para Linux x86_64 e outro para aarch64, com o binário, a unidade de usuário do systemd, as páginas de manual, o autocompletar do shell, os documentos e um script de instalação, além do `SHA256SUMS`:
 
 ```bash
-version=1.0.0-beta.3    # the release you want
+version=1.0.0-beta.4    # the release you want
 tarball=veil-$version-$(uname -m)-unknown-linux-gnu.tar.gz
 curl -LO https://github.com/ordreth/veil/releases/download/v$version/$tarball
 curl -LO https://github.com/ordreth/veil/releases/download/v$version/SHA256SUMS

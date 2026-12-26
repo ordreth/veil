@@ -135,7 +135,7 @@ fn load_pass(
         let file = format!("{name}.{extension}");
         let source = header(&file).ok_or_else(|| {
             Error::Unsupported(format!(
-                "{file} is missing (it is in the assets of the program the scene was made for)"
+                "{file} is missing (it is not in the scene; see VEIL_SCENE_ASSETS)"
             ))
         })?;
         shader::expand(&source, &header)

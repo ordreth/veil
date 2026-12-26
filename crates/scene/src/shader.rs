@@ -76,7 +76,7 @@ pub fn expand(source: &str, read: &dyn Fn(&str) -> Option<String>) -> Result<Str
                 if seen.insert(name.into()) {
                     let header = read(name).ok_or_else(|| {
                         Error::Unsupported(format!(
-                            "{name} is missing (it is in the assets of the program the scene was made for)"
+                            "{name} is missing (it is not in the scene; see VEIL_SCENE_ASSETS)"
                         ))
                     })?;
                     if depth == DEPTH {

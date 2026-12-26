@@ -35,9 +35,9 @@ hospeda o repositório, os lançamentos e as discussões do veil, tem a sua.
   compositor (qual monitor exibe uma janela em tela cheia, quais janelas o cobrem, qual workspace é exibido) para
   pausar um vídeo que ninguém vê. Ele não guarda nada disso depois de tomar a decisão.
 
-- **Para um pacote de cena** (`scene.pkg`), a pasta `assets` do programa para o qual ele foi feito, se a sua biblioteca
-  do Steam a tiver, e as fontes do seu sistema, que o veil encontra com o `fc-match`. Os scripts de uma cena não podem ler arquivos nem
-  usar a rede.
+- **Para uma cena** (`scene.pkg`), os arquivos extras dela em `~/.local/share/veil/scene-assets` (ou na pasta que
+  `VEIL_SCENE_ASSETS` indicar), se houver, e as fontes do seu sistema, que o veil encontra com o `fc-match`. Os scripts
+  de uma cena não podem ler arquivos nem usar a rede.
 
 ## O que o veil escreve no seu computador
 

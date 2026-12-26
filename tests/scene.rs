@@ -1,4 +1,4 @@
-//! Scene packages (the `scenes` feature) in a headless sway on a
+//! Scenes (the `scenes` feature) in a headless sway on a
 //! GPU, with scene files made here. CI has no GPU, so they are ignored:
 //!
 //! ```text

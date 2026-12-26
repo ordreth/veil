@@ -2,9 +2,9 @@
 
 # veil
 
-**veil** is a wallpaper daemon for Wayland compositors with the layer-shell protocol (Hyprland, sway and other wlroots compositors). It shows a picture or a looping video on each monitor, can give every monitor a wallpaper of its own, pauses a video nobody can see, and brings back what each monitor showed after a restart. It is written in Rust, plays videos with GStreamer, and is controlled from the command line, a configuration file, or a socket that scripts and status bars can use.
+**veil** is a wallpaper daemon for Wayland compositors with the layer-shell protocol (Hyprland, sway and other wlroots compositors). It shows a picture, a looping video or a scene on each monitor, can give every monitor a wallpaper of its own, pauses a video nobody can see, and brings back what each monitor showed after a restart. It is written in Rust, plays videos with GStreamer, and is controlled from the command line, a configuration file, or a socket that scripts and status bars can use.
 
-> **Status: beta (latest release: 1.0.0-beta.3).** Free to use, source-available, not open source (see [License](#license)). This README describes `main`, the work towards the next release ([Versions and branches](#versions-and-branches)). veil is checked by automated tests only ([`docs/testing.md`](docs/testing.md)): unit tests, the real daemon in a headless sway, and soaks, in CI. We use it daily on Hyprland, with NVIDIA and Intel graphics; what no test covers (Hyprland's own rendering, graphics cards and architectures CI does not have, other compositors) is listed there, and what was seen working where is in the [support matrix](docs/troubleshooting.md#support-matrix). Other distributions and compositors are looked at as people who use them show interest. What is known to be wrong is under [Known limitations](#known-limitations).
+> **Status: beta (latest release: 1.0.0-beta.4).** Free to use, source-available, not open source (see [License](#license)). This README describes `main`, the work towards the next release ([Versions and branches](#versions-and-branches)). veil is checked by automated tests only ([`docs/testing.md`](docs/testing.md)): unit tests, the real daemon in a headless sway, and soaks, in CI. We use it daily on Hyprland, with NVIDIA and Intel graphics; what no test covers (Hyprland's own rendering, graphics cards and architectures CI does not have, other compositors) is listed there, and what was seen working where is in the [support matrix](docs/troubleshooting.md#support-matrix). Other distributions and compositors are looked at as people who use them show interest. What is known to be wrong is under [Known limitations](#known-limitations).
 
 ## Quick start
 
@@ -38,6 +38,7 @@ To start veil with your session, use its [systemd user unit](#run-as-a-systemd-u
 | Pause a video behind a fullscreen window (or windows that cover it) | Supported on sway, experimental on Hyprland | Read from the compositor's IPC. On Hyprland 0.56.2 a fullscreen window paused its output and closing it played the video again (2026-10-20); with `--pause-on covered` and other cases it was checked against a fake Hyprland only. |
 | Stop a video while the screen is locked or the monitor is off | Supported on sway, experimental elsewhere | Works on any compositor that stops taking the video's frames, as sway does; not checked on Hyprland (lock and DPMS). The video starts again from its beginning. |
 | Hardware video decoding | Experimental | NVIDIA (`nvcodec`) decodes on the GPU, but every frame is converted to RGB on the CPU ([known issue 7](docs/known-issues.md)). Intel and AMD (VA-API) decode on the GPU and hand their frames to the compositor as they are, in dmabufs, when the compositor takes them (sway does; Hyprland up to 0.57 does not, so there they are converted on the CPU too). Checked on Intel in a headless sway; AMD and a real session not checked. Software decoding always works. |
+| [Scenes](#scenes) (2D) | Experimental | Layers, effects, particles, animated parts, text and scripts. No sound, mouse or media-player information. Tried on Hyprland; its GPU tests are not run in CI. |
 | Animated GIFs | Supported | Played as videos; needs GStreamer's `libav` plugins. |
 | Hyprland | Experimental | veil's main target and our daily setup (0.56.2 and 0.57.2). Its backend (the automatic pause) is tested against a fake Hyprland; Hyprland's own rendering is not covered by tests ([`docs/testing.md`](docs/testing.md)). |
 | Other compositors with layer-shell (river, niri, Wayfire, labwc, KDE Plasma) | Experimental | Should work; nobody has reported yet. No pause behind windows there (the lock and power-off stop still applies). |
@@ -74,14 +75,14 @@ How each number was measured, and what was measured before, is in [`docs/measure
 
 ## Installation
 
-veil needs a Wayland compositor with `wlr-layer-shell` and GStreamer 1.x with the plugin sets `base`, `good`, `bad` and `libav` at run time (the hardware decoders are in `bad`). It also needs `libgbm`, and for some files `libEGL` and fontconfig's `fc-match`. `XDG_RUNTIME_DIR` must be set, as it is in any desktop session.
+veil needs a Wayland compositor with `wlr-layer-shell` and GStreamer 1.x with the plugin sets `base`, `good`, `bad` and `libav` at run time (the hardware decoders are in `bad`). It also needs `libgbm`; [scenes](#scenes) need `libEGL` too, and fontconfig's `fc-match` for their text. `XDG_RUNTIME_DIR` must be set, as it is in any desktop session.
 
 ### Prebuilt binaries
 
 Each [release](https://github.com/ordreth/veil/releases) has a tarball for x86_64 and one for aarch64 Linux, with the binary, the systemd user unit, the man pages, the shell completions, the documents and an install script, and `SHA256SUMS`:
 
 ```bash
-version=1.0.0-beta.3    # the release you want
+version=1.0.0-beta.4    # the release you want
 tarball=veil-$version-$(uname -m)-unknown-linux-gnu.tar.gz
 curl -LO https://github.com/ordreth/veil/releases/download/v$version/$tarball
 curl -LO https://github.com/ordreth/veil/releases/download/v$version/SHA256SUMS
@@ -134,7 +135,7 @@ The package is a wrapper around the binary that brings its own GStreamer plugin 
 
 ### From source
 
-You need Rust 1.89 or newer, a C compiler and `pkg-config`, the development files of Wayland, `libxkbcommon` and GStreamer, and the GStreamer plugins. These are the packages, checked on 2026-10-19 (`libgbm`, `libEGL` and `fontconfig` were added afterwards): veil was built with them in a container of each distribution, and the result showed a picture and played an H.264 video, a VP9 video and an animated GIF in a headless sway. Other versions of these distributions were not tried.
+You need Rust 1.89 or newer, a C compiler and `pkg-config`, the development files of Wayland, `libxkbcommon` and GStreamer, and the GStreamer plugins. These are the packages, checked on 2026-10-19 (`libgbm`, `libEGL` and `fontconfig` were added for scenes afterwards): veil was built with them in a container of each distribution, and the result showed a picture and played an H.264 video, a VP9 video and an animated GIF in a headless sway. Other versions of these distributions were not tried.
 
 **Arch Linux** (GStreamer 1.28.8, Rust 1.99):
 
@@ -245,6 +246,18 @@ Whether a file is a picture or a video is read from its content, not from its na
 | Anything else | Refused: `'notes.txt' is neither an image nor a video that veil recognises, by its content or by its extension`. |
 
 A path that does not exist, a directory, an empty file and a file that cannot be read are refused with exactly that reason. A video with a single frame is shown as a still picture and not looped.
+
+### Scenes
+
+A scene is a `scene.pkg` file: layers of pictures that move, with effects, particles, animated parts, text and scripts. veil ships none.
+
+```bash
+veil set --input path/to/scene.pkg
+```
+
+Some scenes use shaders and textures that are not inside the file. veil looks for them in `~/.local/share/veil/scene-assets` (under `$XDG_DATA_HOME` if it is set), or in the folder that `VEIL_SCENE_ASSETS` names in the daemon's environment; the folder may be a link to another one. Without them parts of such a scene are missing, and the log names the files.
+
+veil draws 2D scenes only, at up to 30 frames a second. There is no sound, mouse or media-player information behind them, and no timelines or user properties, so parts of some scenes stand still or are missing; the log says what was left out. Scripts run without access to files or the network. The scene is drawn by a second process, which is not sandboxed ([`SECURITY.md`](SECURITY.md)): use only scenes you trust and have the right to use, as [what you show is your responsibility](ADDITIONAL-PERMISSIONS.md#your-files-and-things-made-by-others).
 
 ### Change the wallpaper
 
@@ -371,6 +384,7 @@ The details, the measurements and the options considered are in [`docs/known-iss
 - **The automatic pause knows only rectangles.** With `--pause-on covered` a translucent window counts as covering; a floating window that is moved is noticed at the next workspace or window event. It works under Hyprland (0.40 or newer) and sway only.
 - **A picture is scaled again on the event loop** when its monitor is resized or rescaled, once per change. A file that never finishes loading (a network mount that hangs) holds back later `veil set`, which give up after 30 seconds; the daemon keeps running.
 - **A video that hangs without an error is not noticed,** and one whose frames are damaged while its container stays readable is played as it is.
+- **Scenes are experimental:** not every scene is drawn as its author saw it, a heavy one may draw below 30 frames a second on integrated graphics, and `veil status` calls a scene a video.
 - **Not checked yet:** a real Hyprland session (the checks before the release), AMD cards, Intel's dmabuf path in a real session, other compositors, runs of more than ten minutes.
 
 ## Troubleshooting

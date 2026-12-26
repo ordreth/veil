@@ -6,7 +6,7 @@ mod common;
 use common::{one_channel, package, texture, u32s};
 use veil_scene::effect::Slot;
 use veil_scene::particle::{Cloud, Sprite, System};
-use veil_scene::pkg::{find_assets, Package};
+use veil_scene::pkg::Package;
 use veil_scene::script::Script;
 use veil_scene::{mdl, render::Renderer, scene, tex, Error};
 
@@ -351,22 +351,6 @@ fn names_do_not_lead_out_of_the_assets() {
     let absolute = dir.join("secret").display().to_string();
     assert!(package.read("../secret").is_none());
     assert!(package.read(&absolute).is_none());
-    std::fs::remove_dir_all(dir).expect("cleared");
-}
-
-#[test]
-fn assets_are_found_in_the_steam_library_of_the_scene() {
-    if std::env::var_os("VEIL_WE_ASSETS").is_some() {
-        return;
-    }
-    let dir = scratch("library");
-    let content = dir.join("steamapps/workshop/content/431960/1");
-    let assets = dir.join("steamapps/common/wallpaper_engine/assets");
-    std::fs::create_dir_all(&content).expect("a scene's directory");
-    std::fs::create_dir_all(&assets).expect("the assets");
-    std::fs::write(content.join("scene.pkg"), "").expect("a scene");
-    let found = find_assets(&content.join("scene.pkg")).expect("assets");
-    assert_eq!(found, assets.canonicalize().expect("a path"));
     std::fs::remove_dir_all(dir).expect("cleared");
 }
 

@@ -30,10 +30,10 @@ The licensor may change the license or these permissions for future versions. Th
 
 veil shows the files you point it at. It comes with no wallpapers and downloads none. You alone are responsible for the files you show with it, including having the right to use them where you live and keeping the terms of the place you got them from.
 
-**Scene packages.** veil can also draw 2D scene packages made for other programs. A package, and any files it takes from the program it was made for, belong to their owners; veil ships none. The terms of that program and of the store you got them from apply. They may allow only your personal, non-commercial use, without copying or distributing, and may not allow use in another program at all: whether you may is for you to check. Use only scenes you made yourself or got through your own account, and do not share them. A scene also carries scripts and shaders written by someone else, and the process that draws it is not sandboxed: use only scenes you trust.
+**Scenes.** veil can also draw 2D scenes (`scene.pkg`). A scene, and any extra files it uses that are not inside it, belong to their owners; veil ships none. The terms of the store or program you got them from apply. They may allow only your personal, non-commercial use, without copying or distributing, and may not allow use in another program at all: whether you may is for you to check. Use only scenes you made yourself or got through your own account, and do not share them. A scene also carries scripts and shaders written by someone else, and the process that draws it is not sandboxed: use only scenes you trust.
 
 **Other programs.** veil is an independent program: it is not made, endorsed or supported by the makers of the programs or stores whose files it can read.
 
-**If you believe veil infringes your rights**, write to contact@ordreth.com saying what and why. We will look at it promptly and remove what is shown to infringe.
+**Problems.** Ordreth is the contact for any problem with veil, including a claim that it infringes your rights: write to contact@ordreth.com saying what and why. We will look at it promptly and remove what is shown to infringe.
 
 To the fullest extent the law allows, the licensor is not responsible for any loss, claim or dispute that comes from a file you show with veil.

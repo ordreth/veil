@@ -121,7 +121,7 @@ rustPlatform.buildRustPackage {
   # threads of a torn-down video pipeline freed in arenas of their own, and
   # more arenas keep more; with one the memory stays flat over video
   # switches, and playback costs the same (docs/known-issues.md, entry 3).
-  # Scene packages load libEGL at run time, and ask fontconfig's
+  # Scenes load libEGL at run time, and ask fontconfig's
   # `fc-match` for the fonts of their text.
   postFixup = ''
     patchelf --add-rpath ${lib.makeLibraryPath [ libglvnd ]} $out/bin/veil

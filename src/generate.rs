@@ -279,6 +279,11 @@ fn extra_sections(name: &str) -> Roff {
                 "Where the saved wallpapers are (~/.local/state if it is not set).",
             ),
             (
+                "VEIL_SCENE_ASSETS",
+                "Where the extra files of scenes are (veil/scene-assets in $XDG_DATA_HOME, or in \
+                 ~/.local/share, if it is not set).",
+            ),
+            (
                 "HYPRLAND_INSTANCE_SIGNATURE, SWAYSOCK",
                 "The compositor whose IPC the daemon follows to pause videos nobody can see \
                  (veil daemon --pause-on): Hyprland's if the first is set, else sway's. Without \

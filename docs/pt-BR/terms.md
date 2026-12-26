@@ -39,11 +39,11 @@ O licenciante pode mudar a licença ou estas permissões para versões futuras. 
 
 O veil exibe os arquivos que você indica. Ele não vem com papéis de parede e não baixa nenhum. Só você responde pelos arquivos que exibe com ele, inclusive por ter o direito de usá-los onde você mora e por respeitar os termos do lugar de onde vieram.
 
-**Pacotes de cena.** O veil também consegue desenhar pacotes de cena 2D feitos para outros programas. Um pacote, e qualquer arquivo que ele use do programa para o qual foi feito, pertencem aos seus donos; o veil não distribui nenhum. Valem os termos desse programa e da loja de onde você os obteve. Eles podem permitir apenas o seu uso pessoal e não comercial, sem copiar nem distribuir, e podem não permitir o uso em outro programa: cabe a você conferir se pode. Use somente cenas que você mesmo criou ou obteve com a sua própria conta, e não as compartilhe. Uma cena também traz scripts e shaders escritos por outra pessoa, e o processo que a desenha não roda em sandbox: use somente cenas em que você confia.
+**Cenas.** O veil também consegue desenhar cenas 2D (`scene.pkg`). Uma cena, e qualquer arquivo extra que ela use e que não esteja dentro dela, pertencem aos seus donos; o veil não distribui nenhum. Valem os termos da loja ou do programa de onde você os obteve. Eles podem permitir apenas o seu uso pessoal e não comercial, sem copiar nem distribuir, e podem não permitir o uso em outro programa: cabe a você conferir se pode. Use somente cenas que você mesmo criou ou obteve com a sua própria conta, e não as compartilhe. Uma cena também traz scripts e shaders escritos por outra pessoa, e o processo que a desenha não roda em sandbox: use somente cenas em que você confia.
 
 **Outros programas.** O veil é um programa independente: não é feito, endossado nem suportado pelos criadores dos programas ou lojas cujos arquivos ele consegue ler.
 
-**Se você acredita que o veil viola os seus direitos**, escreva para contact@ordreth.com dizendo o que e por quê. Vamos analisar prontamente e remover o que se mostrar infrator.
+**Problemas.** A Ordreth é o contato para qualquer problema com o veil, inclusive a alegação de que ele viola os seus direitos: escreva para contact@ordreth.com dizendo o que e por quê. Vamos analisar prontamente e remover o que se mostrar infrator.
 
 Na máxima extensão permitida pela lei, o licenciante não se responsabiliza por perda, reclamação ou disputa que venha de um arquivo que você exibe com o veil.
 

@@ -48,6 +48,18 @@ Se um arquivo é uma imagem ou um vídeo, isso é lido do seu conteúdo, não do
 
 Um caminho que não existe, um diretório, um arquivo vazio e um arquivo que não pode ser lido são recusados exatamente com esse motivo. Um vídeo com um único quadro é exibido como uma imagem estática, sem loop.
 
+## Cenas
+
+Uma cena é um arquivo `scene.pkg`: camadas de imagens que se movem, com efeitos, partículas, partes animadas, texto e scripts. O veil não distribui nenhuma.
+
+```bash
+veil set --input caminho/para/scene.pkg
+```
+
+Algumas cenas usam shaders e texturas que não estão dentro do arquivo. O veil os procura em `~/.local/share/veil/scene-assets` (em `$XDG_DATA_HOME`, se estiver definida) ou na pasta que `VEIL_SCENE_ASSETS` indicar no ambiente do daemon; a pasta pode ser um link para outra. Sem eles, faltam partes dessas cenas, e o log diz quais arquivos.
+
+O veil desenha só cenas 2D, a até 30 quadros por segundo. Não há som, mouse nem informações do reprodutor de mídia por trás delas, nem linhas do tempo ou propriedades do usuário, então partes de algumas cenas ficam paradas ou faltando; o log diz o que ficou de fora. Os scripts rodam sem acesso a arquivos nem à rede. A cena é desenhada por um segundo processo, que não roda em sandbox ([segurança](/apps/veil/security)): use somente cenas em que você confia e que tem o direito de usar, pois [o que você exibe é responsabilidade sua](/apps/veil/terms#os-seus-arquivos-e-o-que-outras-pessoas-criaram).
+
 ## Trocar o papel de parede
 
 ```bash

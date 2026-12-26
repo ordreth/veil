@@ -30,8 +30,7 @@ fn usage() -> ExitCode {
 }
 
 fn run(input: &str, output: &str, seconds: f32) -> Result<(), Error> {
-    let package =
-        Package::parse(std::fs::read(input)?)?.with_assets(pkg::find_assets(input.as_ref()));
+    let package = Package::parse(std::fs::read(input)?)?.with_assets(pkg::find_assets());
     let scene = scene::load(&package)?;
     let mut skipped = scene.skipped.clone();
     let pixels = Renderer::new()?.draw(&package, &scene, seconds, &mut skipped)?;
