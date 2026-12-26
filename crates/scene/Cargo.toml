@@ -19,7 +19,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 khronos-egl = { version = "6", features = ["dynamic"] }
 lz4_flex = "0.14"
 serde_json = "1"
-thiserror = "1.0"
+thiserror = "2.0"
 rquickjs = "0.15"
 ab_glyph = "0.2"
 
