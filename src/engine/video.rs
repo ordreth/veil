@@ -710,9 +710,9 @@ impl Phase {
     }
 }
 
-/// What `sink` did with the frames since the video last started from its
-/// beginning: a sink counts what it rendered and what it dropped, and starts
-/// again from zero with every flushing seek (GStreamer 1.28). veil's sink
+/// What `sink` did with the frames since its count last started: a sink counts
+/// what it rendered and what it dropped, and starts again from zero with every
+/// flushing seek and every pause (GStreamer 1.28). veil's sink
 /// counts as dropped a frame that came before the compositor took the one
 /// before. `None` if the sink keeps no such statistics.
 fn sink_counts(sink: &gst::Element) -> Option<FrameCounts> {
@@ -724,8 +724,8 @@ fn sink_counts(sink: &gst::Element) -> Option<FrameCounts> {
     })
 }
 
-/// How many frames have reached `sink` since the video last started from its
-/// beginning, rendered or dropped.
+/// How many frames have reached `sink` since its count last started, rendered
+/// or dropped.
 fn frames_in_this_run(sink: &gst::Element) -> Option<u64> {
     let counts = sink_counts(sink)?;
     Some(counts.rendered.saturating_add(counts.dropped))
@@ -759,6 +759,10 @@ fn watch_bus(
         deadline: Instant::now() + policy.start_timeout,
     };
     let mut restarts = Restarts::new(policy);
+    // A run that ended on one frame or none says nothing if a pause or a seek
+    // cut its count short: the video is played from the start once more, and
+    // that run tells.
+    let mut looked_again = false;
     // A pipeline can repeat a warning for every frame; the log does not.
     let mut warnings = Throttle::new(notify::REPEAT_AFTER, notify::MAX_PER_WINDOW);
 
@@ -850,9 +854,12 @@ fn watch_bus(
                         .and_then(|sink| sink.upgrade())
                         .as_ref()
                         .and_then(frames_in_this_run);
-                    if frames == Some(0) {
+                    let short = matches!(frames, Some(0 | 1));
+                    let tells = !short || looked_again;
+                    looked_again = short && !looked_again;
+                    if tells && frames == Some(0) {
                         Some("it ended without showing a single frame".to_string())
-                    } else if frames == Some(1) {
+                    } else if tells && frames == Some(1) {
                         // One frame is a picture: there is nothing to play
                         // again. Seeking would show the same frame, end at
                         // once and seek again, thousands of times a second
@@ -932,6 +939,7 @@ fn watch_bus(
                 {
                     match phase {
                         Phase::Playing => {
+                            looked_again = false;
                             let state = wanted.state();
                             tracing::debug!("video pipeline: {state:?} is wanted");
                             pipeline.set_state(state).err().map(|e| e.to_string())
@@ -2306,6 +2314,25 @@ mod tests {
     }
 
     #[test]
+    fn a_video_paused_just_before_its_end_still_loops() {
+        let _counting = BUS_THREADS.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(clip) = temp_clip_of("pause-at-end", 30) else {
+            return;
+        };
+        let (player, frames, _reports) = playing(&clip);
+        wait_until("the video to loop", || frames.load(Ordering::Relaxed) > 40);
+        let in_run = || frames_in_this_run(&player.sink).expect("stats");
+        wait_until("the last frame", || in_run() == 29);
+        player.set_paused(true);
+        wait_until("the pause", || state_of(&player) == gst::State::Paused);
+        let before = frames.load(Ordering::Relaxed);
+        player.set_paused(false);
+        wait_until("the video to loop again", || {
+            frames.load(Ordering::Relaxed) > before + 5
+        });
+    }
+
+    #[test]
     fn a_video_that_fails_while_it_plays_is_restarted_on_the_same_pipeline() {
         let _counting = BUS_THREADS.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(clip) = temp_clip("restart") else {
@@ -2976,11 +3003,9 @@ mod tests {
         // of a second, so a pipeline that seeks at each end shows the frame
         // again many times in this time.
         std::thread::sleep(Duration::from_millis(400));
-        assert_eq!(
-            frames.load(Ordering::Relaxed),
-            1,
-            "the frame was shown again"
-        );
+        // Twice: once more from the start, to be sure that no pause had cut the
+        // count short.
+        assert_eq!(frames.load(Ordering::Relaxed), 2, "the video is looping");
         // It is not a failure either: the pipeline is where it was, and nobody
         // was told anything.
         assert_eq!(state_of(&player), gst::State::Playing);

@@ -6,6 +6,14 @@ veil 1.0.0-beta.1 was the first release, a beta, and 1.0.0-beta.2, 1.0.0-beta.3 
 
 ## [Unreleased]
 
+### Fixed
+
+- A video that was paused on its last frame (by `veil pause`, a fullscreen window, a workspace switch) no longer stays frozen once it is resumed: it was taken for a still picture and not looped again.
+
+### Security
+
+- `zbus` 5.19.2 and `zvariant` 5.15.2, for RUSTSEC-2026-0724 and RUSTSEC-2026-0741.
+
 ## [1.0.0-beta.4] - 2026-12-26
 
 ### Changed
