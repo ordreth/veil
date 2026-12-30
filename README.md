@@ -135,7 +135,7 @@ The package is a wrapper around the binary that brings its own GStreamer plugin 
 
 ### From source
 
-You need Rust 1.89 or newer, a C compiler and `pkg-config`, the development files of Wayland, `libxkbcommon` and GStreamer, and the GStreamer plugins. These are the packages, checked on 2026-10-19 (`libgbm`, `libEGL` and `fontconfig` were added for scenes afterwards): veil was built with them in a container of each distribution, and the result showed a picture and played an H.264 video, a VP9 video and an animated GIF in a headless sway. Other versions of these distributions were not tried.
+You need Rust 1.92 or newer, a C compiler and `pkg-config`, the development files of Wayland, `libxkbcommon` and GStreamer, and the GStreamer plugins. These are the packages, checked on 2026-10-19 (`libgbm`, `libEGL` and `fontconfig` were added for scenes afterwards): veil was built with them in a container of each distribution, and the result showed a picture and played an H.264 video, a VP9 video and an animated GIF in a headless sway. Other versions of these distributions were not tried.
 
 **Arch Linux** (GStreamer 1.28.8, Rust 1.99):
 

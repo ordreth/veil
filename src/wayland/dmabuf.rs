@@ -18,7 +18,6 @@
 use std::sync::{Arc, Mutex};
 
 use smithay_client_toolkit::{
-    delegate_dmabuf,
     dmabuf::{DmabufFeedback, DmabufHandler, DmabufState},
     reexports::protocols::wp::{
         color_representation::v1::client::{
@@ -280,7 +279,6 @@ impl DmabufHandler for AppState {
     fn released(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlBuffer) {}
 }
 
-delegate_dmabuf!(AppState);
 // veil's own binding: its format and modifier events (version 3) are read by
 // `DmabufState` from its binding already.
 delegate_noop!(AppState: ignore ZwpLinuxDmabufV1);

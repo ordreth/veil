@@ -20,7 +20,7 @@ pub use sd_notify::NotifyState;
 /// systemd ignores messages from other processes of the unit by default
 /// (`NotifyAccess=main`), so a child that inherits the variable is harmless.
 pub fn notify(states: &[NotifyState]) {
-    if let Err(e) = sd_notify::notify(false, states) {
+    if let Err(e) = sd_notify::notify(states) {
         tracing::debug!("cannot notify the service manager: {e}");
     }
 }
@@ -29,11 +29,8 @@ pub fn notify(states: &[NotifyState]) {
 /// unit has a watchdog (`WatchdogSec=`, which systemd passes in
 /// `WATCHDOG_USEC` and `WATCHDOG_PID`).
 pub fn watchdog_interval() -> Option<Duration> {
-    let mut usec = 0;
-    if !sd_notify::watchdog_enabled(false, &mut usec) {
-        return None;
-    }
-    ping_interval(usec)
+    let timeout = sd_notify::watchdog_enabled()?;
+    ping_interval(u64::try_from(timeout.as_micros()).unwrap_or(u64::MAX))
 }
 
 /// Half the watchdog timeout of `usec` microseconds, as `sd_watchdog_enabled(3)`

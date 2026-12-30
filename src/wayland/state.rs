@@ -1,7 +1,6 @@
 use smithay_client_toolkit::{
-    compositor::{CompositorHandler, CompositorState},
-    delegate_compositor, delegate_layer, delegate_output, delegate_registry, delegate_shm,
-    delegate_subcompositor,
+    compositor::{CompositorHandler, CompositorState, FrameCallbackData},
+    delegate_dispatch2, delegate_registry,
     output::{OutputHandler, OutputState},
     reexports::protocols::wp::{
         fractional_scale::v1::client::{
@@ -678,7 +677,7 @@ pub(super) fn request_frame(
     wl_surface: &wl_surface::WlSurface,
 ) {
     if !surface.frame_callback_pending {
-        wl_surface.frame(qh, wl_surface.clone());
+        wl_surface.frame(qh, FrameCallbackData(wl_surface.clone()));
         surface.frame_callback_pending = true;
         wl_surface.commit();
     }
@@ -889,9 +888,6 @@ impl ProvidesRegistryState for AppState {
     registry_handlers![OutputState];
 }
 
-delegate_compositor!(AppState);
-delegate_output!(AppState);
-delegate_shm!(AppState);
-delegate_subcompositor!(AppState);
-delegate_layer!(AppState);
+// The events of every object the toolkit made go to it.
+delegate_dispatch2!(AppState);
 delegate_registry!(AppState);

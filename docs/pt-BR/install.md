@@ -67,7 +67,7 @@ O pacote é um wrapper em torno do binário que traz seu próprio conjunto de pl
 
 ## A partir do código-fonte
 
-São necessários Rust 1.89 ou mais recente, um compilador C e `pkg-config`, os arquivos de desenvolvimento do Wayland, do `libxkbcommon` e do GStreamer, e os plugins do GStreamer. Estes são os pacotes, verificados em 2026-10-19: o veil foi compilado com eles em um contêiner de cada distribuição, e o resultado exibiu uma imagem e reproduziu um vídeo H.264, um vídeo VP9 e um GIF animado em um sway headless. Outras versões dessas distribuições não foram testadas.
+São necessários Rust 1.92 ou mais recente, um compilador C e `pkg-config`, os arquivos de desenvolvimento do Wayland, do `libxkbcommon` e do GStreamer, e os plugins do GStreamer. Estes são os pacotes, verificados em 2026-10-19: o veil foi compilado com eles em um contêiner de cada distribuição, e o resultado exibiu uma imagem e reproduziu um vídeo H.264, um vídeo VP9 e um GIF animado em um sway headless. Outras versões dessas distribuições não foram testadas.
 
 **Arch Linux** (GStreamer 1.28.8, Rust 1.99):
 
