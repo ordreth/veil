@@ -1767,7 +1767,7 @@ SOFTWARE.
 MIT License
 
 Used by:
-  * sd-notify 0.5.0 (https://github.com/lnicola/sd-notify)
+  * sd-notify 0.5.1 (https://github.com/lnicola/sd-notify)
 
 Copyright (c) 2019 Laurențiu Nicola
 
@@ -3175,8 +3175,8 @@ Used by:
   * serde_repr 0.1.21 (https://github.com/dtolnay/serde-repr)
   * syn 2.0.119 (https://github.com/dtolnay/syn)
   * syn 3.0.10 (https://github.com/dtolnay/syn)
-  * thiserror-impl 2.0.21 (https://github.com/dtolnay/thiserror)
-  * thiserror 2.0.21 (https://github.com/dtolnay/thiserror)
+  * thiserror-impl 2.0.24 (https://github.com/dtolnay/thiserror)
+  * thiserror 2.0.24 (https://github.com/dtolnay/thiserror)
   * unicode-ident 1.0.26 (https://github.com/dtolnay/unicode-ident)
   * zmij 1.0.23 (https://github.com/dtolnay/zmij)
 
@@ -3628,7 +3628,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License
 
 Used by:
-  * lz4_flex 0.14.2 (https://github.com/pseitz/lz4_flex)
+  * lz4_flex 1.0.0 (https://github.com/pseitz/lz4_flex)
 
 The MIT License (MIT)
 

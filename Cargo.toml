@@ -64,7 +64,7 @@ clap_mangen = "0.3"
 
 [dev-dependencies]
 # For the scene files the tests of the `scenes` feature make.
-lz4_flex = "0.14"
+lz4_flex = "1.0"
 
 # The project's coding standards, as far as a tool can check them, for every
 # target of the package (library, binary, tests).
